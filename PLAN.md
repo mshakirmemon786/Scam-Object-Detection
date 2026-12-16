@@ -1,6 +1,6 @@
 # PLAN.md — Scam Object Detection (scaim_project)
 
-Status: **Phase 2 (Make it run) complete — approval ka intezar hai. Phase 3 shuru nahi hui.**
+Status: **Part A (redesign) in progress on branch `redesign`. Part B (full test) after Part A. Section 8.**
 Phase 1 audit mein koi code change nahi hua tha; Phase 2 ke changes neeche Section 5 mein hain.
 
 ---
@@ -329,3 +329,35 @@ Aap ne Firebase console access bataya nahi. Package id aur config abhi **nahi** 
 - [ ] Phase 4 — Login & features
 - [ ] Phase 5 — Design
 - [ ] Phase 6 — Final check
+
+---
+
+## 8. NEW ORDER (user instruction after Phase 2): PART A -> PART B
+
+Branch: `redesign`. **Part B tab shuru hogi jab Part A complete + committed ho.**
+Phase 3 (detection tuning/custom model) **abhi nahi** — Part B ke baad.
+
+### Part A — Full redesign (checklist, har screen ke baad commit)
+- [ ] A0 Before screenshots (`docs/screenshots/before/`, 7 screens reachable bina login)
+- [ ] A1 Design system `lib/theme/` + reusable widgets `lib/core/widgets/` (Manrope bundled, M3 light/dark, tokens)
+- [ ] A2 App icon + native splash (original artwork)
+- [ ] A3 Architecture: auth repository (Firebase + in-memory fake for dev/tests), settings/theme controllers, GetX removed
+- [ ] A4 Onboarding (3 pages, once)
+- [ ] A5 Login / Signup / Forgot password
+- [ ] A6 Home (scan + gallery)
+- [ ] A7 Camera (full-screen, flash, switch, boxes, draggable sheet)
+- [ ] A8 Gallery result (real engine, box-position fix, nothing-found)
+- [ ] A9 Settings (+ Advanced, Privacy, About, delete account)
+- [ ] A10 Screenshots light+dark, review, fix; after screenshots in `docs/screenshots/after/`
+- [ ] A11 `flutter analyze` 0 errors + release APK builds
+
+Gallery data: `lib/data/gallery_items.dart` (29 items, **no filename matching**). Note: 4 items share one YouTube URL (`pmT0a1FCh1k`), likely placeholder — user review needed.
+
+### Part B — Full test (after Part A)
+1 Design on small/large phone, light/dark, big font · 2 Email auth on **Firebase Local Emulator Suite** (debug only, release never points to emulator; live Firebase = NOT TESTED) · 3 Google Sign-In config check + user steps · 4 Gallery (portrait/landscape/rotated/large/no-object/cancel) · 5 Camera (permission, flash, switch, background/resume, open/close x10, 5 min) · 6 Navigation · 7 Release APK flows · 8 Detection report only (no tuning). Output: `TEST_REPORT.md`.
+
+### Play Store (NOT to do yet — research/plan only)
+Final package id, release keystore + signing, AAB, app size reduction (models 116 MB -> split ABI/AAB, asset packs), privacy policy URL, account deletion (in-app + web link), Data safety form, listing assets (icon 512, feature graphic 1024x500, screenshots), target API requirement. Verify against Google's *current* official pages. Verify `flutter_litert` publisher + license with links. (Details filled in after Part B.)
+
+### Firebase status
+Console access to `sciamlogin` **not confirmed** -> anything needing it is **BLOCKED** (live login test, Google Sign-In real login, release SHA registration). Package id/config unchanged.
