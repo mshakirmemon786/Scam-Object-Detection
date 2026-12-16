@@ -12,35 +12,55 @@ dependencies:
   flutter:
     sdk: flutter
 
-  cupertino_icons: ^1.0.2
-  get: ^4.7.3
   image_picker: ^1.2.4
   firebase_core: ^5.3.0
   firebase_auth: ^7.2.0
   google_sign_in: ^7.2.0
   camera: ^0.12.2
-  file_picker: ^13.6.3
   path_provider: ^2.1.6
   url_launcher: ^6.3.3
   share_plus: ^13.3.1
   flutter_litert: ^4.4.0
   image: ^4.13.1
   permission_handler: 12.0.1
+  shared_preferences: ^2.5.6
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^2.0.0
   flutter_launcher_icons: ^0.13.1
+  flutter_native_splash: ^2.4.8
 
 flutter_launcher_icons:
   android: true
-  ios: true
-  image_path: "assets/logo.png"
+  ios: false
+  image_path: "assets/icon/app_icon.png"
+  adaptive_icon_background: "#0B6B57"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
+
+flutter_native_splash:
+  color: "#F6F8F7"
+  color_dark: "#0C1513"
+  image: assets/icon/splash_logo.png
+  image_dark: assets/icon/splash_logo_dark.png
+  android_12:
+    color: "#F6F8F7"
+    color_dark: "#0C1513"
+    image: assets/icon/splash_a12.png
+    image_dark: assets/icon/splash_a12_dark.png
+  ios: false
+  web: false
 
 flutter:
   uses-material-design: true
 
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope.ttf
+
   assets:
-    - assets/
+    - assets/images/
     - assets/camera/
