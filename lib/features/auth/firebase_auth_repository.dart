@@ -49,8 +49,14 @@ class FirebaseAuthRepository implements AuthRepository {
       });
 
   @override
-  Future<void> sendPasswordReset(String email) =>
-      _guard(() => _auth.sendPasswordResetEmail(email: email.trim()));
+  Future<void> sendPasswordReset(String email) => _guard(() async {
+        try {
+          await _auth.sendPasswordResetEmail(email: email.trim());
+        } on FirebaseAuthException catch (e) {
+          // Do not reveal whether an account exists (email enumeration).
+          if (e.code != 'user-not-found') rethrow;
+        }
+      });
 
   Future<AuthCredential> _googleCredential() async {
     if (!_googleReady) {
