@@ -18,10 +18,10 @@ class GallaryDetailspage extends StatefulWidget {
 class _GallaryDetailspageState extends State<GallaryDetailspage> {
   PlatformFile? pickedFile;
   Future selectFile() async {
-    final result = await FilePicker.platform.pickFiles();
+    final result = await FilePicker.pickFile();
     if (result == null) return;
     setState(() {
-      pickedFile = result.files.first;
+      pickedFile = result;
     });
   }
 

@@ -4,11 +4,12 @@ import 'package:camera/camera.dart';
 import 'package:get/get.dart';
 import 'package:scaim_project/reusabsle/reusable.dart';
 import 'package:scaim_project/screens/pages/description.dart';
-import 'package:tflite/tflite.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'dart:math' as math;
 
 import '../../screens/account/login.dart';
 import 'camera.dart';
+import '../tflite_engine.dart';
 import 'bndbox.dart';
 import 'models.dart';
 
@@ -21,56 +22,149 @@ class CameraHomePage extends StatefulWidget {
   _CameraHomePageState createState() => new _CameraHomePageState();
 }
 
+enum _CameraPhase { choose, loading, denied, error, ready }
+
 class _CameraHomePageState extends State<CameraHomePage> {
   List<dynamic>? _recognitions;
   late int _imageHeight = 0;
   late int _imageWidth = 0;
   late String _model = "";
 
+  final TfliteEngine _engine = TfliteEngine();
+  List<CameraDescription> _cameras = [];
+  _CameraPhase _phase = _CameraPhase.choose;
+  String _message = '';
+  bool _permanentlyDenied = false;
+
   @override
-  void initState() {
-    // _recognitions;
-    super.initState();
+  void dispose() {
+    _engine.close();
+    super.dispose();
   }
 
-  loadModel() async {
-    String res;
-    switch (_model) {
+  Future<void> _loadModel(String model) async {
+    switch (model) {
       case yolo:
-        res = (await Tflite.loadModel(
-          model: "assets/camera/yolov2_tiny.tflite",
-          labels: "assets/camera/yolov2_tiny.txt",
-        ))!;
+        await _engine.loadModel(
+            model: "assets/camera/yolov2_tiny.tflite",
+            labels: "assets/camera/yolov2_tiny.txt");
         break;
-
       case mobilenet:
-        res = (await Tflite.loadModel(
+        await _engine.loadModel(
             model: "assets/camera/mobilenet_v1_1.0_224.tflite",
-            labels: "assets/camera/mobilenet_v1_1.0_224.txt"))!;
+            labels: "assets/camera/mobilenet_v1_1.0_224.txt");
         break;
-
       case posenet:
-        res = (await Tflite.loadModel(
+        await _engine.loadModel(
             model:
-                "assets/camera/posenet_mv1_075_float_from_checkpoints.tflite"))!;
+                "assets/camera/posenet_mv1_075_float_from_checkpoints.tflite");
         break;
-
       default:
-        res = (await Tflite.loadModel(
+        await _engine.loadModel(
             model: "assets/camera/ssd_mobilenet.tflite",
-            labels: "assets/camera/ssd_mobilenet.txt"))!;
+            labels: "assets/camera/ssd_mobilenet.txt");
     }
-    print(res);
   }
 
-  onSelect(model) {
+  /// 1) load the model, 2) ask for camera permission, 3) show the camera.
+  /// The camera widget (and so the frame stream) only exists after step 1.
+  Future<void> onSelect(String model) async {
     setState(() {
       _model = model;
+      _recognitions = null;
+      _phase = _CameraPhase.loading;
+      _message = 'Loading model...';
     });
-    loadModel();
+    try {
+      await _loadModel(model);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _phase = _CameraPhase.error;
+        _message = 'Could not load the model: $e';
+      });
+      return;
+    }
+    if (!mounted) return;
+    await _startCamera();
+  }
+
+  Future<void> _startCamera() async {
+    setState(() {
+      _phase = _CameraPhase.loading;
+      _message = 'Starting camera...';
+    });
+    final status = await Permission.camera.request();
+    if (!mounted) return;
+    if (!status.isGranted) {
+      setState(() {
+        _phase = _CameraPhase.denied;
+        _permanentlyDenied = status.isPermanentlyDenied;
+        _message = 'Camera permission is needed to detect objects live.';
+      });
+      return;
+    }
+    try {
+      _cameras = await availableCameras();
+    } catch (e) {
+      _cameras = [];
+    }
+    if (!mounted) return;
+    if (_cameras.isEmpty) {
+      setState(() {
+        _phase = _CameraPhase.error;
+        _message = 'No camera was found on this device.';
+      });
+      return;
+    }
+    setState(() => _phase = _CameraPhase.ready);
+  }
+
+  void _backToChooser() {
+    _engine.close();
+    setState(() {
+      _model = "";
+      _recognitions = null;
+      _phase = _CameraPhase.choose;
+    });
+  }
+
+  Widget _statusView() {
+    final loading = _phase == _CameraPhase.loading;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      color: Colors.white,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (loading) const CircularProgressIndicator(),
+          if (_phase == _CameraPhase.denied)
+            const Icon(Icons.no_photography, size: 64, color: Colors.grey),
+          if (_phase == _CameraPhase.error)
+            const Icon(Icons.error_outline, size: 64, color: Colors.redAccent),
+          const SizedBox(height: 16),
+          Text(_message, textAlign: TextAlign.center),
+          if (_phase == _CameraPhase.denied) ...[
+            const SizedBox(height: 16),
+            if (_permanentlyDenied)
+              ElevatedButton(
+                  onPressed: openAppSettings, child: const Text('Open settings'))
+            else
+              ElevatedButton(
+                  onPressed: _startCamera, child: const Text('Allow camera')),
+          ],
+          if (!loading) ...[
+            const SizedBox(height: 8),
+            TextButton(onPressed: _backToChooser, child: const Text('Back')),
+          ],
+        ],
+      ),
+    );
   }
 
   setRecognitions(recognitions, imageHeight, imageWidth) {
+    if (!mounted) return;
     setState(() {
       _recognitions = recognitions;
       _imageHeight = imageHeight;
@@ -85,7 +179,7 @@ class _CameraHomePageState extends State<CameraHomePage> {
       color: Colors.transparent,
       child: SafeArea(
         child: Scaffold(
-          body: _model == ""
+          body: _phase == _CameraPhase.choose
               ? Container(
                   height: MediaQuery.of(context).size.height,
                   width: MediaQuery.of(context).size.width,
@@ -201,11 +295,14 @@ class _CameraHomePageState extends State<CameraHomePage> {
                               child: reusablebtn(context, "Next", 0.75, 0.06)),
                         )
                       ]))
+              : _phase != _CameraPhase.ready
+              ? _statusView()
               : Stack(
                   children: [
                     Camera(
-                      widget.cameras,
+                      _cameras,
                       _model,
+                      _engine,
                       setRecognitions,
                     ),
                     BndBox(

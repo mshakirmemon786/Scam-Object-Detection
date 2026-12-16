@@ -1,4 +1,3 @@
-import 'package:camera_platform_interface/src/types/camera_description.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 

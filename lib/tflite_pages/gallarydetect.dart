@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:tflite/tflite.dart';
+import 'tflite_engine.dart';
 
 import '../reusabsle/reusable.dart';
 import '../screens/pages/description.dart';
@@ -20,6 +20,7 @@ const String ssd = 'SSD MobileNet';
 const String yolo = 'Tiny YOLOv2';
 
 class _identificationFromGallaryState extends State<identificationFromGallary> {
+  final TfliteEngine _engine = TfliteEngine();
   String _model = ssd;
   File? _image;
 
@@ -31,13 +32,9 @@ class _identificationFromGallaryState extends State<identificationFromGallary> {
   List? _recognitions;
 
   selectFromImagePicker() async {
-    var imageRaw = await ImagePicker()
-        .pickImage(source: ImageSource.gallery)
-        .then((value) => value!.path);
-
-    File? image = File(imageRaw);
-
-    if (image == null) return;
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null) return;
+    File image = File(picked.path);
     setState(() {
       _busy = true;
     });
@@ -68,16 +65,11 @@ class _identificationFromGallaryState extends State<identificationFromGallary> {
   }
 
   yolov2Tiny(var image) async {
-    var recognitions = await Tflite.detectObjectOnImage(
-        path: image.path,
-        model: "YOLO",
-        threshold: 0.3,
-        imageMean: 0.0,
-        imageStd: 255.0,
-        numResultsPerClass: 1);
+    final recognitions = await _engine.yoloOnImage(image.path,
+        threshold: 0.3, numResultsPerClass: 1);
 
     setState(() {
-      _recognitions = recognitions!;
+      _recognitions = recognitions;
     });
   }
 
@@ -111,11 +103,11 @@ class _identificationFromGallaryState extends State<identificationFromGallary> {
   }
 
   ssdMobileNet(var image) async {
-    var recognitions = await Tflite.detectObjectOnImage(
-        path: image.path, numResultsPerClass: 1);
+    final recognitions =
+        await _engine.ssdOnImage(image.path, numResultsPerClass: 1);
 
     setState(() {
-      _recognitions = recognitions!;
+      _recognitions = recognitions;
     });
   }
 
@@ -131,22 +123,25 @@ class _identificationFromGallaryState extends State<identificationFromGallary> {
   }
 
   loadModel() async {
-    Tflite.close();
     try {
-      String? res;
       if (_model == yolo) {
-        res = await Tflite.loadModel(
-            model: 'assets/tflite/yolov2_tiny.tflite',
-            labels: 'assets/tflite/yolov2_tiny.txt');
+        await _engine.loadModel(
+            model: 'assets/camera/yolov2_tiny.tflite',
+            labels: 'assets/camera/yolov2_tiny.txt');
       } else {
-        res = await Tflite.loadModel(
-            model: 'assets/tflite/ssd_mobilenet.tflite',
-            labels: 'assets/tflite/ssd_mobilenet.txt');
+        await _engine.loadModel(
+            model: 'assets/camera/ssd_mobilenet.tflite',
+            labels: 'assets/camera/ssd_mobilenet.txt');
       }
-      print(res);
-    } on PlatformException {
-      print('Failed to load the model');
+    } catch (e) {
+      debugPrint('Failed to load the model: $e');
     }
+  }
+
+  @override
+  void dispose() {
+    _engine.close();
+    super.dispose();
   }
 
   @override

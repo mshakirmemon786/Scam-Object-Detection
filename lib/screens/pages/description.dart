@@ -2,10 +2,9 @@ import 'dart:io';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:share_extend/share_extend.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_share/flutter_share.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:scaim_project/reusabsle/reusable.dart';
@@ -26,23 +25,22 @@ class description extends StatelessWidget {
   }
 
   Future<void> share() async {
-    await FlutterShare.share(
+    await SharePlus.instance.share(ShareParams(
       title: 'Share From Scaim App',
       text: 'Shared From Sciam App ',
-      linkUrl: 'https://www.youtube.com',
-      chooserTitle: 'Share From Scaim Apps',
-    );
+      uri: Uri.parse('https://www.youtube.com'),
+    ));
   }
 
   Future<void> shareFile() async {
-    final result = await FilePicker.platform.pickFiles();
-    if (result == null || result.files.isEmpty) return null;
+    final result = await FilePicker.pickFile();
+    if (result == null || result.path == null) return;
 
-    await FlutterShare.shareFile(
+    await SharePlus.instance.share(ShareParams(
       title: 'Example share',
       text: 'Example share text',
-      filePath: result.files[0] as String,
-    );
+      files: [XFile(result.path!)],
+    ));
   }
 
   Future<void> shareScreenshot() async {
@@ -59,10 +57,9 @@ class description extends StatelessWidget {
 
     await Future.delayed(Duration(seconds: 1));
 
-    await FlutterShare.shareFile(
-        title: 'Compartilhar comprovante',
-        filePath: localPath,
-        fileType: 'image/png');
+    await SharePlus.instance.share(ShareParams(
+      files: [XFile(localPath, mimeType: 'image/png')],
+    ));
   }
 
   @override
@@ -160,12 +157,11 @@ class description extends StatelessWidget {
                     backgroundColor: MaterialStateProperty.all(Colors.white70),
                     foregroundColor: MaterialStateProperty.all(Colors.black)),
                 onPressed: () async {
-                  final res =
-                      await _picker.getImage(source: ImageSource.gallery);
-                  if (res!.path != null) {
-                    ShareExtend.share(res.path, "image",
-                        sharePanelTitle: "share image title",
-                        subject: "share image subject");
+                  final res = await _picker.pickImage(source: ImageSource.gallery);
+                  if (res != null) {
+                    SharePlus.instance.share(ShareParams(
+                      files: [XFile(res.path)],
+                      subject: "share image subject"));
                   }
                 },
                 child: Text("share image"),

@@ -3,30 +3,30 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 class FirebaseServices {
   final _auth = FirebaseAuth.instance;
-  final _googleSignIn = GoogleSignIn();
+  final GoogleSignIn _googleSignIn = GoogleSignIn.instance;
 
-  // Object? get message => null;
+  static bool _googleInitialized = false;
 
-  signinWithGoogle() async {
-    try {
-      final GoogleSignInAccount? googleSignInAccount =
-          await _googleSignIn.signIn();
-      if (googleSignInAccount != null) {
-        final GoogleSignInAuthentication googleSignInAuthentication =
-            await googleSignInAccount.authentication;
-        final AuthCredential authCredential = GoogleAuthProvider.credential(
-            accessToken: googleSignInAuthentication.accessToken,
-            idToken: googleSignInAuthentication.idToken);
-        await _auth.signInWithCredential(authCredential);
-      }
-    } on FirebaseServices catch (e) {
-      // print(e.message);
-      throw e;
-    }
+  Future<void> _ensureGoogleInitialized() async {
+    if (_googleInitialized) return;
+    await _googleSignIn.initialize();
+    _googleInitialized = true;
   }
 
-  signout() async {
+  Future<void> signinWithGoogle() async {
+    await _ensureGoogleInitialized();
+    final GoogleSignInAccount googleSignInAccount =
+        await _googleSignIn.authenticate();
+    final GoogleSignInAuthentication googleSignInAuthentication =
+        googleSignInAccount.authentication;
+    final AuthCredential authCredential = GoogleAuthProvider.credential(
+        idToken: googleSignInAuthentication.idToken);
+    await _auth.signInWithCredential(authCredential);
+  }
+
+  Future<void> signout() async {
     await _auth.signOut();
+    await _ensureGoogleInitialized();
     await _googleSignIn.signOut();
   }
 }
