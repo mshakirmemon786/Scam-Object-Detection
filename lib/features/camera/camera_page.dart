@@ -185,19 +185,16 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     if (now - _lastRun < _minFrameGapMs) return;
     _processing = true;
     _lastRun = now;
-    try {
-      final front = desc.lensDirection == CameraLensDirection.front;
-      final r = _detector.runFrame(
-        img,
-        rotation: desc.sensorOrientation,
-        mirror: front,
-      );
+    final front = desc.lensDirection == CameraLensDirection.front;
+    // The frame is copied synchronously inside runFrame; the heavy work then
+    // happens on the detector isolate, so the UI thread stays free.
+    _detector
+        .runFrame(img, rotation: desc.sensorOrientation, mirror: front)
+        .then((r) {
       if (!_disposed) _result.value = r;
-    } catch (e) {
+    }).catchError((Object e) {
       debugPrint('Detection failed: $e');
-    } finally {
-      _processing = false;
-    }
+    }).whenComplete(() => _processing = false);
   }
 
   // --------------------------------------------------------------- controls

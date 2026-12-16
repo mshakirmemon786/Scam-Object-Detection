@@ -35,6 +35,26 @@ class TfliteEngine {
   int get inputHeight => _inputH;
   List<String> get labels => _labels;
 
+  /// Loads a model from [bytes] (works in any isolate, no asset bundle needed).
+  void loadModelBytes(Uint8List bytes, List<String> labels,
+      {String name = 'model'}) {
+    close();
+    final interpreter = Interpreter.fromBuffer(bytes);
+    try {
+      final shape = interpreter.getInputTensor(0).shape;
+      if (shape.length != 4) {
+        throw StateError('Unsupported input tensor shape $shape for $name');
+      }
+      _inputH = shape[1];
+      _inputW = shape[2];
+      _labels = labels;
+    } catch (_) {
+      interpreter.close();
+      rethrow;
+    }
+    _interpreter = interpreter;
+  }
+
   /// Loads [model] (asset path) and optional [labels] (asset path).
   /// Throws if the model cannot be loaded.
   Future<void> loadModel({required String model, String? labels}) async {
@@ -95,7 +115,7 @@ class TfliteEngine {
   }
 
   List<Map<String, dynamic>> ssdOnFrame(
-    CameraImage frame, {
+    FrameData frame, {
     double mean = 127.5,
     double std = 127.5,
     double threshold = 0.1,
@@ -106,7 +126,7 @@ class TfliteEngine {
   }
 
   List<Map<String, dynamic>> yoloOnFrame(
-    CameraImage frame, {
+    FrameData frame, {
     double mean = 0.0,
     double std = 255.0,
     double threshold = 0.3,
@@ -118,7 +138,7 @@ class TfliteEngine {
 
   /// Image classification (MobileNet).
   List<Map<String, dynamic>> classifyFrame(
-    CameraImage frame, {
+    FrameData frame, {
     double mean = 117.0,
     double std = 1.0,
     int numResults = 5,
@@ -163,7 +183,7 @@ class TfliteEngine {
 
   /// PoseNet. NOTE: single-person decoding (best keypoint per part) only.
   List<Map<String, dynamic>> poseOnFrame(
-    CameraImage frame, {
+    FrameData frame, {
     double mean = 127.5,
     double std = 127.5,
     double threshold = 0.5,
@@ -414,17 +434,16 @@ class TfliteEngine {
   /// YUV420 camera frame -> RGB [outW]x[outH], rotated 90 degrees clockwise
   /// (sensor landscape -> portrait), like the old plugin did.
   static Uint8List _frameToRgb(
-      CameraImage frame, int outW, int outH, int rotation, bool mirror) {
+      FrameData frame, int outW, int outH, int rotation, bool mirror) {
     if (frame.planes.length < 3) {
       throw StateError('Expected a 3-plane YUV420 frame, got '
           '${frame.planes.length} plane(s)');
     }
     final width = frame.width, height = frame.height;
-    final yP = frame.planes[0], uP = frame.planes[1], vP = frame.planes[2];
-    final yBytes = yP.bytes, uBytes = uP.bytes, vBytes = vP.bytes;
-    final yRow = yP.bytesPerRow;
-    final uvRow = uP.bytesPerRow;
-    final uvPix = uP.bytesPerPixel ?? 1;
+    final yBytes = frame.planes[0], uBytes = frame.planes[1], vBytes = frame.planes[2];
+    final yRow = frame.rowStrides[0];
+    final uvRow = frame.rowStrides[1];
+    final uvPix = frame.uvPixelStride;
     final swap = rotation == 90 || rotation == 270;
     final rw = swap ? height : width; // upright (rotated) frame size
     final rh = swap ? width : height;
@@ -495,6 +514,31 @@ class TfliteEngine {
       return PreparedImage(outPath, decoded.width, decoded.height);
     });
   }
+}
+
+/// A camera frame in a form that can be sent to another isolate.
+class FrameData {
+  FrameData({
+    required this.width,
+    required this.height,
+    required this.planes,
+    required this.rowStrides,
+    required this.uvPixelStride,
+  });
+
+  final int width;
+  final int height;
+  final List<Uint8List> planes;
+  final List<int> rowStrides;
+  final int uvPixelStride;
+
+  factory FrameData.fromCameraImage(CameraImage i) => FrameData(
+        width: i.width,
+        height: i.height,
+        planes: [for (final p in i.planes) p.bytes],
+        rowStrides: [for (final p in i.planes) p.bytesPerRow],
+        uvPixelStride: i.planes.length > 1 ? (i.planes[1].bytesPerPixel ?? 1) : 1,
+      );
 }
 
 /// An upright, size-limited copy of a picked image.
