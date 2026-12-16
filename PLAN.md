@@ -349,7 +349,7 @@ Phase 3 (detection tuning/custom model) **abhi nahi** — Part B ke baad.
 - [x] A8 Gallery result (real engine, box-position fix, nothing-found)
 - [x] A9 Settings (+ Advanced, Privacy, About, delete account)
 - [x] A10 Screenshots light+dark, review, fix; after screenshots in `docs/screenshots/after/`
-- [ ] A11 `flutter analyze` 0 errors + release APK builds
+- [x] A11 `flutter analyze` 0 errors + release APK builds
 
 Gallery data: `lib/data/gallery_items.dart` (29 items, **no filename matching**). Note: 4 items share one YouTube URL (`pmT0a1FCh1k`), likely placeholder — user review needed.
 
