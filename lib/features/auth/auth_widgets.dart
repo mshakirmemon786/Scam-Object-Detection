@@ -120,7 +120,12 @@ class GoogleButton extends StatelessWidget {
                     Image.asset('assets/images/google_g.png',
                         width: 22, height: 22),
                     const SizedBox(width: AppSpace.s + 4),
-                    const Text('Continue with Google'),
+                    const Flexible(
+                      child: Text(
+                        'Continue with Google',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
                   ],
                 ),
         ),
