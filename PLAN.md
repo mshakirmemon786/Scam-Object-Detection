@@ -1,7 +1,7 @@
 # PLAN.md — Scam Object Detection (scaim_project)
 
-Status: **Phase 1 (Audit) complete — Phase 2 ke liye approval ka intezar hai.**
-Is phase mein koi code change nahi hua (sirf yeh file add hui).
+Status: **Phase 2 (Make it run) complete — approval ka intezar hai. Phase 3 shuru nahi hui.**
+Phase 1 audit mein koi code change nahi hua tha; Phase 2 ke changes neeche Section 5 mein hain.
 
 ---
 
@@ -40,8 +40,8 @@ broccoli, carrot, hot dog, pizza, donut, cake, chair, couch, potted plant, bed, 
 remote, keyboard, cell phone, microwave, oven, toaster, sink, refrigerator, book, clock, vase, scissors, teddy bear,
 hair drier, toothbrush.
 
-> Note: app ka naam "Scam" hai, lekin model sirf aam COCO objects pehchanta hai. Koi "scam"-specific class
-> (jaise fake currency, ID card, ATM skimmer) model mein **nahi** hai. Agar yeh chahiye to Phase 3 mein training plan banega.
+> Note: "Scaim" sirf app ka naam hai. Scam / fake note / ID card detection ki zaroorat **nahi** hai (user ne confirm kiya).
+> Model sirf aam COCO objects pehchanta hai.
 
 ### Run kaise karte hain (abhi ka tareeqa)
 `flutter pub get` → Android device/emulator → `flutter run`. **Lekin abhi build fail hota hai** (neeche Bug B1).
@@ -153,7 +153,8 @@ folder `reusabsle` (typo), `Controllerstate` ek hi god-controller.
 5. Chhote objects: gallery ke liye high-res + tiled/sliced inference (SAHI-style) + NMS merge; camera ke liye resolution/speed balance, inference background isolate mein, frames ke beech smoothing.
 6. Confidence/NMS thresholds test data par tune (guess nahi).
 7. Box + label + confidence, "kuch nahi mila" message. MobileNet/PoseNet ko ya to alag "classify"/"pose" mode bana kar rakhna ya aap se puch kar hatana (feature hatane se pehle puchunga).
-8. Agar aapko COCO se bahar ki classes chahiye (jaise scam-related) → dataset + training plan (Roboflow/Open Images, fine-tune, TFLite export).
+8. Gallery items (landmarks, jaanwar, phones, SAU buildings) jo COCO se bahar hain → custom model: dataset + training plan, **neeche Section 6 dekhein**.
+9. Gallery: filename matching **hata kar** asli detection; description + YouTube link sirf tab dikhana jab model us item ko sach mein pehchane (user decision, Phase 3 mein).
 
 ### Phase 4 — Login & features
 Firebase Auth service layer (alag signup/login controllers), validation, saaf error messages, forgot password (email reset), persistent session (`authStateChanges`), proper logout (Firebase + Google, back stack clear), Google Sign-In ko naye API par, camera/photos permission flows, har button/screen ka test, `GallaryDetailspage` ka asli maqsad aap se confirm.
@@ -166,21 +167,165 @@ Unit/widget tests (auth validation, detection post-processing, NMS, coordinate m
 
 ---
 
-## 5. Sawal jin ka jawab chahiye (Phase 2 shuru karne se pehle)
-1. Plan approve hai? Kya main Phase 2 shuru karoon?
-2. Aapke paas Android phone/emulator hai test ke liye? (iOS ka Mac nahi to iOS sirf code level par.)
-3. Firebase project `sciamlogin` aap ka apna hai aur console access hai? (forgot-password email template, Google Sign-In ke liye release SHA-1, API key restriction ke liye.)
-4. `test_images/` kab tak de sakte hain? Phase 2 uske baghair ho jayegi.
-5. App sirf Android ke liye chahiye ya iOS bhi?
-6. `GallaryDetailspage` filename ke hisaab se landmark/jaanwar ka description + YouTube link dikhata hai (banyan_tree.png, eiffel.png, markhor.png...), model se nahi. Kya yeh "info + video link" feature rakhna hai? Mera suggestion: gallery mein asli detection chale, aur description/YouTube link detected class ke hisaab se (jaise "dog" → link) ya hata diya jaye. Aap faisla karein, main khud kuch nahi hataunga.
-7. Kya "scam" se matlab koi khaas objects hain (jo COCO mein nahi)? To bata dein.
+## 5. Phase 2 — Make it run: RESULT
+
+### Aap ke jawab (decisions)
+- Test device: emulator (`emulator-5554`, Android 16). Real phone par camera test baqi hai (neeche steps).
+- Gallery: filename matching hatani hai, asli detection; description + YouTube link sirf jab model sach mein pehchane (**Phase 3**).
+- Sirf Android; `ios/` folder ko haath nahi lagaya.
+- Scam / fake note / ID card detection nahi chahiye (is file se hata diya).
+- Firebase `sciamlogin` ka console access: **aap ne bataya nahi** (jawab ka template khali tha). Package id aur `google-services.json` **nahi badle**. Section 7 mein exact steps hain.
+- `test_images/` Phase 3 se pehle aap denge.
+
+### Kya kiya
+| Kaam | Natija |
+|---|---|
+| Original state commit | `1b41560` |
+| `.gitignore` + `.dart_tool`/IDE/generated files untrack | `f00896d`, `6de1823` |
+| Android Gradle migration | Declarative `plugins {}` (settings/build/app `.kts`), AGP 9.0.1, Gradle 9.1, Kotlin 2.3.20, Java 17, `namespace` set. `applicationId com.example.scaim_project` **wahi** |
+| Manifest | `INTERNET`, `CAMERA`, `<queries>` (url_launcher) main manifest mein; `package=` attr hataya |
+| Dependencies | firebase_core 5.3, firebase_auth 7.2, google_sign_in 7.2, camera 0.12.2, image_picker 1.2.4, file_picker 13.6, path_provider 2.1, url_launcher 6.3, get 4.7, `permission_handler 12.0.1` |
+| Share plugins | `flutter_share` + `share_extend` + `screenshot` (abandoned, `jcenter()`, build todte the) -> **`share_plus`** |
+| `tflite 1.1.2` | `jcenter()` + purana Gradle, build block karta tha -> **`flutter_litert 4.4.0`** (neeche wajah) |
+| Camera frames model load ke baad | `CameraHomePage`: pehle model load, phir permission, phir `Camera` widget bante hi stream shuru. Loading / denied / error screens |
+| Runtime camera permission | `permission_handler`; denied par message + "Allow camera"; permanently denied par "Open settings" |
+| Duplicate assets | `assets/tflite/` hata diya (49 MB), gallery bhi `assets/camera/` models use karti hai. (Is se gallery YOLO ki galat labels file bhi chali gayi) |
+| `main.dart` | `availableCameras()` try/catch mein |
+
+### tflite ka replacement: `flutter_litert` — kyon
+- `tflite 1.1.2` aur uska drop-in fork `tflite_v2 1.0.0` (2023) dono mein `jcenter()` + AGP 3.6 hai — naye Gradle par build nahi hota.
+- `tflite_flutter` ab **discontinued** hai; pub.dev uska official replacement `flutter_litert` batata hai.
+- `flutter_litert`: Apache-2.0, `google-ai-edge` org, Dec 2026 mein update, Android/iOS runtime bundled, `IsolateInterpreter` (Phase 3 mein background inference ke liye), `tflite_flutter` ke saath source-compatible.
+- Models wahi rakhe (SSD MobileNet, Tiny YOLOv2, MobileNet, PoseNet). Purane plugin ka pre/post-processing Dart mein `lib/tflite_pages/tflite_engine.dart` mein port kiya: SSD decode (+1 label offset), YOLOv2 anchors/softmax/per-class NMS, MobileNet top-N, YUV420->RGB with 90° rotation, `numResultsPerClass: 1` aur purane thresholds **jaise the waise** (tuning Phase 3 mein).
+- **Farq jo aap ko pata hona chahiye:** PoseNet ab **single-person** decode hai (har joint ka best point); purana plugin multi-person decode karta tha. Agar multi-person chahiye to Phase 3 mein bataiye, main port karunga.
+
+### Machine-specific masle (aur fix)
+- Project `E:` par, pub cache `C:` par -> Kotlin incremental cache "different roots" error. Fix: `kotlin.incremental=false` (`android/gradle.properties`).
+- `permission_handler 13.x` ko compileSdk 37 chahiye jo Gradle resolve nahi kar paya -> 12.0.1 pin (compileSdk 36 par chalta hai). Phase 3/4 mein SDK 37 platform sahi install karke upgrade ho sakta hai.
+- Gradle ne `Android SDK Platform 37.0` auto-install kar diya tha (`platforms/android-37.0`); chhoda hua hai, nuqsan nahi.
+
+### Verification (maine chalaya)
+| Check | Natija |
+|---|---|
+| `flutter analyze` | **0 errors** (200 info/lint, zyadatar deprecated `withOpacity`, style) |
+| `flutter build apk --debug` | **PASS** |
+| `flutter build apk --release` | **PASS**, 143.6 MB (debug key se sign — Section 7 dekhein) |
+| Debug app emulator par | splash -> Get Started -> Login/SignUp select -> **Login screen load** |
+| Release app emulator par | launch, Get Started screen, koi crash nahi |
+| Detection engine, asli photo (COCO val2017 #39769, #139) | SSD: `cat 73%`, bed, couch…; YOLO: `cat 61%`; living-room photo: SSD `tv 68% chair 68%`, YOLO `tvmonitor 93% chair 71%` — **sahi objects, sahi jagah** |
+| Camera screen | model select -> "Loading model" -> **runtime permission dialog** -> "Don't allow" -> **denied screen + Allow camera** -> allow -> **camera preview + frame stream chal raha** (`Detection took 460–760 ms` emulator par) |
+
+### Jo test NAHI hua (aur exact steps)
+1. **Login / signup / Google Sign-In:** credentials nahi hain, Firebase console access confirm nahi. Phase 4 mein test honge. Abhi test: `flutter run`, Login par apna email/password dalen.
+2. **Real camera par live detection:** emulator ka virtual scene blocky pattern hai, usme koi COCO object nahi, isliye boxes nahi aaye. Real phone: USB debugging on -> `flutter run --release` -> Login -> Camera -> SSD MOBILENET -> permission allow -> bottle/phone/kursi par camera karein; box + label aana chahiye. Frame rotation (portrait) aur box alignment bhi wahan dekhein.
+3. **Gallery detection screen:** `identificationFromGallary` abhi kisi button se juda nahi (audit L16); engine ka image path (`ssdOnImage`) maine alag se verify kiya hai (upar). Screen-level test Phase 3 mein.
+4. **`flutter_litert` ARM64 device par:** emulator x86_64 hai. Release APK mein arm64 libs hain, magar real ARM phone par chalana baqi hai.
+5. Speed: emulator par YOLO ~1.4 s/image aur SSD frame ~0.5 s; real phone par alag hoga. Inference abhi UI thread par hai (Phase 3 mein isolate).
+
+### Abhi ke known issues (Phase 2 ke scope se bahar)
+Audit ke D1–D5, D9–D16, L1–L16 (gallery box Y-scaling, 1 box per class, thresholds, login validation, forgot password, session, Google error handling, filename-matching gallery, UI, etc.) **abhi bhi maujood hain** — woh Phase 3/4/5 ke kaam hain. Sirf yeh Phase 2 mein sath hi theek ho gaye: D3 (pick cancel crash), D13 (model load race), D15 (late controller / `availableCameras` crash), L7 ka `catch` galat type, L11/L12 (manifest permissions), L14 ke naye share API.
+
+---
+
+## 6. Phase 3 addendum — Gallery items aur custom model
+
+Aaj `GallaryDetailspage` mein **29 items** hain (filename se match hote hain). Neeche har item ka COCO coverage hai.
+"Generic" ka matlab: COCO sirf aam class jaanta hai (bird, cell phone), khaas cheez nahi (parrot / Oppo A15s / eagle).
+
+| # | Item | Type | COCO 80 mein? | Note |
+|---|---|---|---|---|
+| 1 | Banyan Tree | tree | **Nahi** | COCO mein tree class nahi |
+| 2 | Christ the Redeemer | statue/landmark | **Nahi** | |
+| 3 | Great Wall of China | landmark | **Nahi** | |
+| 4 | ViVo Y20s | phone model | Generic (`cell phone`) | model pehchanna = custom |
+| 5 | Main Gate of SAU Tandojam | building | **Nahi** | sirf is campus ki |
+| 6 | Sophia (robot) | robot | **Nahi** (shayad `person` de) | unreliable |
+| 7 | Shah Faisal Masjid | landmark | **Nahi** | |
+| 8 | Peacock | bird | Generic (`bird`) | species nahi |
+| 9 | Ranikot Fort | landmark | **Nahi** | |
+| 10 | Mount Everest | landmark | **Nahi** | |
+| 11 | Markhor | animal | **Nahi** (`sheep`/`cow` se confuse hoga) | |
+| 12 | Minar-e-Pakistan | landmark | **Nahi** | |
+| 13 | Parrot | bird | Generic (`bird`) | |
+| 14 | Department of ITC (SAU) | building | **Nahi** | sirf is campus ki |
+| 15 | Deodar Tree | tree | **Nahi** | |
+| 16 | Machu Picchu | landmark | **Nahi** | |
+| 17 | Mazar-e-Quaid | landmark | **Nahi** | |
+| 18 | Sydney Opera House | landmark | **Nahi** | |
+| 19 | Chukar | bird | Generic (`bird`) | |
+| 20 | Colosseum | landmark | **Nahi** | |
+| 21 | Great Pyramid of Giza | landmark | **Nahi** | |
+| 22 | Eiffel Tower | landmark | **Nahi** | |
+| 23 | iPhone X | phone model | Generic (`cell phone`) | |
+| 24 | Dept. of Crop Production (SAU) | building | **Nahi** | sirf is campus ki |
+| 25 | Kremlin | landmark | **Nahi** | |
+| 26 | Eagle | bird | Generic (`bird`) | |
+| 27 | Infinix Hot 9 Play | phone model | Generic (`cell phone`) | |
+| 28 | Oppo A15s | phone model | Generic (`cell phone`) | |
+| 29 | Jasmine | flower | **Nahi** (`potted plant` se confuse) | |
+
+**Natija:** 29 mein se **0 items exactly COCO se pehchane ja sakte hain**. 9 ke liye sirf generic class milti hai (bird x5, cell phone x4), baqi 20 ke liye COCO mein kuch nahi. Is liye "asli detection" ke liye custom model chahiye.
+
+### Zaroori faisla: detection ya classification?
+Yeh items "object jo image ke andar kahin hai" nahi, balke zyadatar "poori image kis cheez ki hai" hain (Eiffel Tower ki photo). To best approach:
+- **Image classifier (29 classes + "none of these")** — fine-tuned MobileNetV3 / EfficientNet-Lite0. Box ki zaroorat nahi, data kam chahiye, TFLite mein chhota (~5–10 MB), mobile par tez.
+- Box chahiye to detector (EfficientDet-Lite / YOLO) — par har photo mein box label karna parta hai (10x mehnat).
+Meri recommendation: **classifier**, aur COCO detector alag chalta rahe (box wali detection ke liye). Description + YouTube link tab dikhein jab classifier confidence threshold se upar ho (threshold validation data se tune, guess nahi). Confidence kam ho to "pehchana nahi gaya" dikhayen, kuch hardcode nahi.
+
+### Training data: har item ke liye kitni photos
+| Cheez | Tadaad |
+|---|---|
+| Training photos per item | kam az kam **150–300** (alag angle, roshni, doori, background) |
+| Validation (alag, training se bilkul different shoot/source) | 30–50 per item |
+| Test (final, kabhi training mein nahi) | 30–50 per item |
+| "None of these" class (random cheezein, COCO images) | 500+ |
+| Total | ~29 x 250 = ~7,000 + ~1,000 negatives |
+| SAU campus items (#5, #14, #24) aur 4 phone models (#4, #23, #27, #28) | **sirf aap hi la sakte hain** (apne camera se: har cheez 100+ photos, din/shaam, alag doori) |
+
+### Legal sources
+- **Apni khud ki photos** (campus items, phones, Pakistani landmarks): sab se saaf licence. Apne phones se khinchein.
+- **Wikimedia Commons** (landmarks, birds, trees): CC BY / CC BY-SA / public domain; har photo ka licence + author record karna hai (attribution file). CC BY-SA models ke liye ambiguous ho sakta hai, is liye CC0 / CC BY / public domain ko prefer.
+- **iNaturalist** (birds, markhor, plants, trees): sirf CC0 / CC BY photos filter karke (API licence filter deta hai). NC (non-commercial) wali na len agar app commercial ho sakti hai.
+- **Open Images V7** (Google): CC BY 2.0 images; landmarks/birds ki kuch classes milti hain.
+- **Google Landmarks Dataset v2:** landmarks (Eiffel, Colosseum, Opera House, Giza…), research licence aur har image ka alag licence — shartein padh kar, commercial use se pehle verify.
+- **Nahi karna:** Google Images / Pinterest scrape — copyright.
+- Har source ka licence `DATASET_LICENSES.csv` (file, source URL, author, licence) mein rakhenge.
+
+### Training plan (high level)
+1. Folder-per-class dataset banana, duplicates hatana (perceptual hash), train/val/test split **source-wise** (ek hi shoot ki photos teeno mein nahi).
+2. Colab (free GPU) ya local: transfer learning — MobileNetV3-Small/Large ya EfficientNet-Lite0, ImageNet pretrained, pehle head, phir fine-tune; augmentation (flip, crop, brightness, rotation).
+3. Metrics: per-class precision/recall/confusion matrix **test set par**; "none" class ke saath false-positive rate; threshold validation se.
+4. Export: TFLite (float16 ya int8 quantised), `labels.txt`, `flutter_litert` se load; Phase 3 ke engine mein naya `classifyImage` path.
+5. Gallery UI: top-1 + confidence; threshold se neeche "Item pehchana nahi gaya"; upar ho to description + YouTube link (jo ab tak hardcoded filename se aate the, ab class id se).
+6. Test: `test_images/` + held-out test split par before/after table.
+
+Mujhe is plan par aap ka **go-ahead** chahiye (aur photos ka source: aap khud kitni la sakte hain). Training Phase 3 ke andar hi hogi, lekin pehle COCO detector ka baseline + gallery pipeline fixes hongi.
+
+---
+
+## 7. Firebase aur release signing (Phase 4 se pehle)
+
+Aap ne Firebase console access bataya nahi. Package id aur config abhi **nahi** badla. Dono raaste:
+
+**A) Agar `sciamlogin` aap ka hai:** console.firebase.google.com -> `sciamlogin` -> Project settings -> Your apps (Android) -> SHA certificate fingerprints. Debug SHA-1 add karein (`keytool -list -v -keystore %USERPROFILE%\.android\debug.keystore -alias androiddebugkey -storepass android -keypass android`). Authentication -> Sign-in method: Email/Password aur Google enable. Authentication -> Templates -> Password reset (forgot password ke liye).
+
+**B) Agar access nahi, naya project:**
+1. console.firebase.google.com -> Add project -> naam (e.g. `scaim-app`) -> Analytics optional.
+2. Project overview -> Android icon -> package name `com.example.scaim_project` (ya naya jo aap final karein, jaise `com.<aapka>.scaim`) -> nickname -> Register. **Debug SHA-1** yahin dein (command upar).
+3. `google-services.json` download karke `android/app/google-services.json` replace karein (purani file `sciamlogin` ki hai).
+4. Build -> Authentication -> Get started -> Sign-in method -> **Email/Password** enable, **Google** enable (support email dein).
+5. Release ke liye: release keystore ka SHA-1 + SHA-256 bhi add karein, phir `google-services.json` dobara download.
+6. Google Cloud Console -> APIs & Services -> Credentials -> Android API key par restriction: package name + SHA-1.
+7. Package id `com.example.*` Play Store par nahi chalta; final id Phase 4 se pehle tay kar lein (badalne par `google-services.json` dobara banana padega).
+
+**Release signing:** abhi release APK debug key se sign hai (Phase 6 mein proper keystore + `key.properties`, jo git mein nahi jayegi). Keystore banane ka command Phase 6 mein dunga.
 
 ---
 
 ## Progress log
-- [x] Phase 1 — Audit (is file ke saath)
-- [ ] Phase 2 — Make it run
-- [ ] Phase 3 — Detection
+- [x] Phase 1 — Audit
+- [x] Phase 2 — Make it run (analyze 0 errors; debug + release APK build; emulator par app, login screen, camera preview + permission flow verified; login/real-phone camera **untested**, steps upar)
+- [ ] Phase 3 — Detection (gallery items ka COCO coverage + custom classifier plan Section 6 mein, approval baqi)
 - [ ] Phase 4 — Login & features
 - [ ] Phase 5 — Design
 - [ ] Phase 6 — Final check
