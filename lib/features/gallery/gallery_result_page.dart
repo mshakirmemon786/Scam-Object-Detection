@@ -160,7 +160,7 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_loading) return const _ResultSkeleton();
+    if (_loading) return const ResultSkeleton();
     if (_error != null || _image == null) {
       return ErrorState(
         title: 'Could not read this image',
@@ -171,8 +171,37 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
         onSecondary: _another,
       );
     }
-    final img = _image!;
-    final dets = _result.detections;
+    return ResultBody(
+      image: _image!,
+      result: _result,
+      selected: _selected,
+      shotKey: _shotKey,
+      onSelect: (i) => setState(() => _selected = _selected == i ? null : i),
+    );
+  }
+}
+
+/// The result content: annotated image + list or "nothing found".
+class ResultBody extends StatelessWidget {
+  const ResultBody({
+    super.key,
+    required this.image,
+    required this.result,
+    required this.selected,
+    required this.onSelect,
+    this.shotKey,
+  });
+
+  final PreparedImage image;
+  final FrameResult result;
+  final int? selected;
+  final ValueChanged<int> onSelect;
+  final Key? shotKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final img = image;
+    final dets = result.detections;
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -185,12 +214,13 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
               constraints: BoxConstraints(
                   maxHeight: MediaQuery.sizeOf(context).height * 0.5),
               child: Center(
+                heightFactor: 1,
                 child: ClipRRect(
                   borderRadius: AppRadius.cardBr,
                   child: AspectRatio(
                     aspectRatio: img.width / img.height,
                     child: RepaintBoundary(
-                      key: _shotKey,
+                      key: shotKey,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -201,7 +231,7 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
                             image: true,
                             child: Image.file(File(img.path), fit: BoxFit.fill),
                           ),
-                          DetectionOverlay(result: _result, selected: _selected),
+                          DetectionOverlay(result: result, selected: selected),
                         ],
                       ),
                     ),
@@ -221,8 +251,7 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
               )
             else ...[
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
                 child: Semantics(
                   header: true,
                   liveRegion: true,
@@ -239,9 +268,8 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
                 ConfidenceRow(
                   label: dets[i].label,
                   confidence: dets[i].confidence,
-                  selected: _selected == i,
-                  onTap: () =>
-                      setState(() => _selected = _selected == i ? null : i),
+                  selected: selected == i,
+                  onTap: () => onSelect(i),
                 ),
             ],
           ],
@@ -251,8 +279,8 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
   }
 }
 
-class _ResultSkeleton extends StatelessWidget {
-  const _ResultSkeleton();
+class ResultSkeleton extends StatelessWidget {
+  const ResultSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {

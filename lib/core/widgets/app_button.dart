@@ -55,6 +55,8 @@ class AppButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !loading;
     final VoidCallback? cb = enabled ? onPressed : null;
+    // While loading keep the normal (non-greyed) look; taps do nothing.
+    final VoidCallback? shown = loading ? () {} : cb;
 
     final Widget child = AnimatedSwitcher(
       duration: AppMotion.of(context, AppMotion.fast),
@@ -87,10 +89,10 @@ class AppButton extends StatelessWidget {
     );
 
     final Widget button = switch (kind) {
-      AppButtonKind.filled => FilledButton(onPressed: cb, child: child),
-      AppButtonKind.tonal => FilledButton.tonal(onPressed: cb, child: child),
-      AppButtonKind.outlined => OutlinedButton(onPressed: cb, child: child),
-      AppButtonKind.text => TextButton(onPressed: cb, child: child),
+      AppButtonKind.filled => FilledButton(onPressed: shown, child: child),
+      AppButtonKind.tonal => FilledButton.tonal(onPressed: shown, child: child),
+      AppButtonKind.outlined => OutlinedButton(onPressed: shown, child: child),
+      AppButtonKind.text => TextButton(onPressed: shown, child: child),
     };
 
     return Semantics(

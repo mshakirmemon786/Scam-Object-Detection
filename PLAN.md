@@ -338,17 +338,17 @@ Branch: `redesign`. **Part B tab shuru hogi jab Part A complete + committed ho.*
 Phase 3 (detection tuning/custom model) **abhi nahi** — Part B ke baad.
 
 ### Part A — Full redesign (checklist, har screen ke baad commit)
-- [ ] A0 Before screenshots (`docs/screenshots/before/`, 7 screens reachable bina login)
-- [ ] A1 Design system `lib/theme/` + reusable widgets `lib/core/widgets/` (Manrope bundled, M3 light/dark, tokens)
-- [ ] A2 App icon + native splash (original artwork)
-- [ ] A3 Architecture: auth repository (Firebase + in-memory fake for dev/tests), settings/theme controllers, GetX removed
-- [ ] A4 Onboarding (3 pages, once)
-- [ ] A5 Login / Signup / Forgot password
-- [ ] A6 Home (scan + gallery)
-- [ ] A7 Camera (full-screen, flash, switch, boxes, draggable sheet)
-- [ ] A8 Gallery result (real engine, box-position fix, nothing-found)
-- [ ] A9 Settings (+ Advanced, Privacy, About, delete account)
-- [ ] A10 Screenshots light+dark, review, fix; after screenshots in `docs/screenshots/after/`
+- [x] A0 Before screenshots (`docs/screenshots/before/`, 7 screens reachable bina login)
+- [x] A1 Design system `lib/theme/` + reusable widgets `lib/core/widgets/` (Manrope bundled, M3 light/dark, tokens)
+- [x] A2 App icon + native splash (original artwork)
+- [x] A3 Architecture: auth repository (Firebase + in-memory fake for dev/tests), settings/theme controllers, GetX removed
+- [x] A4 Onboarding (3 pages, once)
+- [x] A5 Login / Signup / Forgot password
+- [x] A6 Home (scan + gallery)
+- [x] A7 Camera (full-screen, flash, switch, boxes, draggable sheet)
+- [x] A8 Gallery result (real engine, box-position fix, nothing-found)
+- [x] A9 Settings (+ Advanced, Privacy, About, delete account)
+- [x] A10 Screenshots light+dark, review, fix; after screenshots in `docs/screenshots/after/`
 - [ ] A11 `flutter analyze` 0 errors + release APK builds
 
 Gallery data: `lib/data/gallery_items.dart` (29 items, **no filename matching**). Note: 4 items share one YouTube URL (`pmT0a1FCh1k`), likely placeholder — user review needed.
@@ -361,3 +361,10 @@ Final package id, release keystore + signing, AAB, app size reduction (models 11
 
 ### Firebase status
 Console access to `sciamlogin` **not confirmed** -> anything needing it is **BLOCKED** (live login test, Google Sign-In real login, release SHA registration). Package id/config unchanged.
+
+### Part A — progress notes (branch `redesign`)
+- Screenshots: `docs/screenshots/before/` (old 2022 UI, emulator), `docs/screenshots/after/device/` (new UI on emulator: home, settings, camera live, gallery result light+dark), `docs/screenshots/after/ui/` (23 screens x light+dark, rendered by `flutter test --update-goldens test/screenshots`, real Manrope font; **these are widget-test renders, not device captures**; the synthetic demo photo in the gallery-result golden does not render, the device capture shows the real photo).
+- Bugs found by looking at screenshots and fixed during Part A: (1) camera preview/overlay black — `OverflowBox` produced non-normalized constraints; (2) Settings `ListTile` ink hidden by `DecoratedBox` (assertion); (3) Android 12 splash logo cropped by circle mask (padded variant); (4) loading buttons looked disabled; (5) gallery result image had empty bands above/below.
+- Auth is behind `AuthRepository`: `FirebaseAuthRepository` (real) and `FakeAuthRepository` (in-memory, used by `lib/main_dev.dart` and tests). `AUTH_EMULATOR` define only works in debug (`kDebugMode`).
+- Removed: GetX, old screens, old assets (blue gradient illustrations), `file_picker`. Kept: share (Settings > Share Scaim, Result > share image), logout, theme, model choice (now Advanced), all 29 gallery descriptions/links in `lib/data/gallery_items.dart`.
+- PoseNet remains single-person; MobileNet/PoseNet only in Settings > Advanced (camera). Gallery always uses a box model.
