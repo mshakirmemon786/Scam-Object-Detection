@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -25,6 +24,11 @@ class TfliteEngine {
   List<String> _labels = const [];
   int _inputW = 0;
   int _inputH = 0;
+
+  /// Rotation (degrees clockwise: 0, 90, 180, 270) and mirroring that turn a
+  /// raw camera frame into the upright image the user sees in the preview.
+  int frameRotation = 90;
+  bool frameMirror = false;
 
   bool get isLoaded => _interpreter != null;
   int get inputWidth => _inputW;
@@ -97,7 +101,7 @@ class TfliteEngine {
     double threshold = 0.1,
     int numResultsPerClass = 5,
   }) {
-    final rgb = _frameToRgb(frame, _inputW, _inputH);
+    final rgb = _frameToRgb(frame, _inputW, _inputH, frameRotation, frameMirror);
     return _ssd(rgb, mean, std, threshold, numResultsPerClass);
   }
 
@@ -108,7 +112,7 @@ class TfliteEngine {
     double threshold = 0.3,
     int numResultsPerClass = 5,
   }) {
-    final rgb = _frameToRgb(frame, _inputW, _inputH);
+    final rgb = _frameToRgb(frame, _inputW, _inputH, frameRotation, frameMirror);
     return _yolo(rgb, mean, std, threshold, numResultsPerClass);
   }
 
@@ -120,7 +124,7 @@ class TfliteEngine {
     int numResults = 5,
     double threshold = 0.1,
   }) {
-    final rgb = _frameToRgb(frame, _inputW, _inputH);
+    final rgb = _frameToRgb(frame, _inputW, _inputH, frameRotation, frameMirror);
     _invoke(rgb, mean, std);
     final probs = _output(0);
     final idx = List<int>.generate(probs.length, (i) => i)
@@ -164,7 +168,7 @@ class TfliteEngine {
     double std = 127.5,
     double threshold = 0.5,
   }) {
-    final rgb = _frameToRgb(frame, _inputW, _inputH);
+    final rgb = _frameToRgb(frame, _inputW, _inputH, frameRotation, frameMirror);
     _invoke(rgb, mean, std);
     final interpreter = _interpreter!;
     // heatmaps [1,H,W,17] and offsets [1,H,W,34]
@@ -409,29 +413,50 @@ class TfliteEngine {
 
   /// YUV420 camera frame -> RGB [outW]x[outH], rotated 90 degrees clockwise
   /// (sensor landscape -> portrait), like the old plugin did.
-  static Uint8List _frameToRgb(CameraImage frame, int outW, int outH) {
+  static Uint8List _frameToRgb(
+      CameraImage frame, int outW, int outH, int rotation, bool mirror) {
     if (frame.planes.length < 3) {
       throw StateError('Expected a 3-plane YUV420 frame, got '
           '${frame.planes.length} plane(s)');
     }
     final width = frame.width, height = frame.height;
     final yP = frame.planes[0], uP = frame.planes[1], vP = frame.planes[2];
+    final yBytes = yP.bytes, uBytes = uP.bytes, vBytes = vP.bytes;
     final yRow = yP.bytesPerRow;
     final uvRow = uP.bytesPerRow;
     final uvPix = uP.bytesPerPixel ?? 1;
-    final rw = height; // rotated width
-    final rh = width; // rotated height
+    final swap = rotation == 90 || rotation == 270;
+    final rw = swap ? height : width; // upright (rotated) frame size
+    final rh = swap ? width : height;
     final out = Uint8List(outW * outH * 3);
     var o = 0;
     for (var oy = 0; oy < outH; oy++) {
-      final srcX = math.min(width - 1, (oy * rh ~/ outH));
+      final ry = math.min(rh - 1, oy * rh ~/ outH);
       for (var ox = 0; ox < outW; ox++) {
-        final rx = math.min(rw - 1, (ox * rw ~/ outW));
-        final srcY = height - 1 - rx;
-        final yv = yP.bytes[srcY * yRow + srcX];
+        var rx = math.min(rw - 1, ox * rw ~/ outW);
+        if (mirror) rx = rw - 1 - rx;
+        int srcX, srcY;
+        switch (rotation) {
+          case 90: // clockwise
+            srcX = ry;
+            srcY = height - 1 - rx;
+            break;
+          case 270: // counter-clockwise
+            srcX = width - 1 - ry;
+            srcY = rx;
+            break;
+          case 180:
+            srcX = width - 1 - rx;
+            srcY = height - 1 - ry;
+            break;
+          default:
+            srcX = rx;
+            srcY = ry;
+        }
+        final yv = yBytes[srcY * yRow + srcX];
         final uvIndex = (srcY >> 1) * uvRow + (srcX >> 1) * uvPix;
-        final u = uP.bytes[uvIndex] - 128;
-        final v = vP.bytes[uvIndex] - 128;
+        final u = uBytes[uvIndex] - 128;
+        final v = vBytes[uvIndex] - 128;
         final r = yv + 1.402 * v;
         final g = yv - 0.344136 * u - 0.714136 * v;
         final b = yv + 1.772 * u;
@@ -442,6 +467,42 @@ class TfliteEngine {
     }
     return out;
   }
+
+  /// Decodes [srcPath], applies the EXIF orientation, shrinks the longest side
+  /// to at most [maxSide] and writes an upright JPEG into [outDir]. Boxes
+  /// computed on the returned file are therefore exactly what is displayed.
+  /// Runs off the UI isolate.
+  static Future<PreparedImage> prepareImage(String srcPath, String outDir,
+      {int maxSide = 1600}) {
+    return Isolate.run(() {
+      final bytes = File(srcPath).readAsBytesSync();
+      var decoded = img.decodeImage(bytes);
+      if (decoded == null) {
+        throw StateError('Could not decode image: $srcPath');
+      }
+      decoded = img.bakeOrientation(decoded);
+      final longest = math.max(decoded.width, decoded.height);
+      if (longest > maxSide) {
+        final scale = maxSide / longest;
+        decoded = img.copyResize(decoded,
+            width: (decoded.width * scale).round(),
+            height: (decoded.height * scale).round(),
+            interpolation: img.Interpolation.average);
+      }
+      final outPath =
+          '$outDir/scan_${DateTime.now().microsecondsSinceEpoch}.jpg';
+      File(outPath).writeAsBytesSync(img.encodeJpg(decoded, quality: 90));
+      return PreparedImage(outPath, decoded.width, decoded.height);
+    });
+  }
+}
+
+/// An upright, size-limited copy of a picked image.
+class PreparedImage {
+  const PreparedImage(this.path, this.width, this.height);
+  final String path;
+  final int width;
+  final int height;
 }
 
 class _Cand {
