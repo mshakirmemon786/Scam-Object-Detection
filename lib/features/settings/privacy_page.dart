@@ -32,7 +32,7 @@ class PrivacyPage extends StatelessWidget {
     ),
     (
       'Changes and contact',
-      'If this policy changes, the updated version will appear here. For questions, contact the app publisher through the store listing.'
+      'If this policy changes, the updated version will appear here. For questions, contact DevnexHub at info@devnexhub.com.'
     ),
   ];
 
