@@ -1,0 +1,1 @@
+{"ssd_v1": {"ms": 41, "mb": 4.2}, "ssdlite_v3": {"ms": 60, "mb": 13.0}, "effdet_lite2": {"ms": 276, "mb": 7.6}, "yolox_tiny": {"ms": 309, "mb": 20.2}, "yolox_s": {"ms": 574, "mb": 35.9}, "dfine_s_o365": {"ms": 1527, "mb": 42.1}}

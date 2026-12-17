@@ -23,7 +23,7 @@ class AdvancedPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(
                   AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.m),
               child: Text(
-                'Detection model for the camera. The gallery always uses a box model (SSD or YOLO).',
+                'Detection model for the camera and the gallery. Box models: EfficientDet-Lite2 (default), Fast mode (SSD) and Tiny YOLOv2.',
                 style: context.text.bodyMedium
                     ?.copyWith(color: context.appColors.muted),
               ),
@@ -45,6 +45,46 @@ class AdvancedPage extends StatelessWidget {
                     ),
                 ],
               ),
+            ),
+            const Divider(height: AppSpace.xl),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.xs),
+              child: Text('Speed test',
+                  style: context.text.titleSmall
+                      ?.copyWith(color: context.appColors.muted)),
+            ),
+            SwitchListTile(
+              title: const Text('Show detection speed'),
+              subtitle: const Text(
+                  'Shows milliseconds per detection on the camera screen.'),
+              value: settings.showSpeed,
+              onChanged: settings.setShowSpeed,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: AppSpace.m),
+            ),
+            ListTile(
+              title: const Text('CPU threads'),
+              subtitle: const Text('Try 2 and 4 and compare the speed.'),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: AppSpace.m),
+              trailing: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 2, label: Text('2')),
+                  ButtonSegment(value: 4, label: Text('4')),
+                ],
+                selected: {settings.threads},
+                onSelectionChanged: (s) => settings.setThreads(s.first),
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('Faster CPU kernels (XNNPACK)'),
+              subtitle: const Text(
+                  'Safe: if it cannot be used, the plain CPU is used instead. Applies the next time the camera opens.'),
+              value: settings.xnnpack,
+              onChanged: settings.setXnnpack,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: AppSpace.m),
             ),
           ],
         ),

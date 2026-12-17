@@ -1,0 +1,818 @@
+{
+ "ssd_v1": {
+  "plain": {
+   "thr": 0.5,
+   "tile_thr": null,
+   "dev": {
+    "T": 110,
+    "F": 56,
+    "M": 207,
+    "f1": 0.4555,
+    "small_hit": 12,
+    "small_n": 125,
+    "precision": 0.663,
+    "recall": 0.347
+   },
+   "holdout": {
+    "T": 33,
+    "F": 17,
+    "M": 97,
+    "f1": 0.3667,
+    "small_hit": 3,
+    "small_n": 49,
+    "precision": 0.66,
+    "recall": 0.254
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 7,
+    "found20": 7,
+    "concept_false": 3
+   }
+  },
+  "tiled": {
+   "thr": 0.5,
+   "tile_thr": 0.6,
+   "dev": {
+    "T": 125,
+    "F": 63,
+    "M": 192,
+    "f1": 0.495,
+    "small_hit": 15,
+    "small_n": 125,
+    "precision": 0.665,
+    "recall": 0.394
+   },
+   "holdout": {
+    "T": 39,
+    "F": 17,
+    "M": 91,
+    "f1": 0.4194,
+    "small_hit": 6,
+    "small_n": 49,
+    "precision": 0.696,
+    "recall": 0.3
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 8,
+    "found20": 8,
+    "concept_false": 3
+   }
+  }
+ },
+ "ssdlite_v3": {
+  "plain": {
+   "thr": 0.5,
+   "tile_thr": null,
+   "dev": {
+    "T": 127,
+    "F": 52,
+    "M": 190,
+    "f1": 0.5121,
+    "small_hit": 11,
+    "small_n": 125,
+    "precision": 0.709,
+    "recall": 0.401
+   },
+   "holdout": {
+    "T": 52,
+    "F": 49,
+    "M": 78,
+    "f1": 0.4502,
+    "small_hit": 7,
+    "small_n": 49,
+    "precision": 0.515,
+    "recall": 0.4
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 6,
+    "found20": 6,
+    "concept_false": 4
+   }
+  },
+  "tiled": {
+   "thr": 0.55,
+   "tile_thr": 0.55,
+   "dev": {
+    "T": 150,
+    "F": 74,
+    "M": 167,
+    "f1": 0.5545,
+    "small_hit": 26,
+    "small_n": 125,
+    "precision": 0.67,
+    "recall": 0.473
+   },
+   "holdout": {
+    "T": 57,
+    "F": 34,
+    "M": 73,
+    "f1": 0.5158,
+    "small_hit": 10,
+    "small_n": 49,
+    "precision": 0.626,
+    "recall": 0.438
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 6,
+    "found20": 6,
+    "concept_false": 4
+   }
+  }
+ },
+ "effdet_lite2": {
+  "plain": {
+   "thr": 0.35,
+   "tile_thr": null,
+   "dev": {
+    "T": 175,
+    "F": 41,
+    "M": 142,
+    "f1": 0.6567,
+    "small_hit": 43,
+    "small_n": 125,
+    "precision": 0.81,
+    "recall": 0.552
+   },
+   "holdout": {
+    "T": 59,
+    "F": 16,
+    "M": 71,
+    "f1": 0.5756,
+    "small_hit": 14,
+    "small_n": 49,
+    "precision": 0.787,
+    "recall": 0.454
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 1,
+      "found_iou20": 1
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 9,
+    "found20": 9,
+    "concept_false": 2
+   }
+  },
+  "tiled": {
+   "thr": 0.35,
+   "tile_thr": 0.44999999999999996,
+   "dev": {
+    "T": 191,
+    "F": 57,
+    "M": 126,
+    "f1": 0.6761,
+    "small_hit": 55,
+    "small_n": 125,
+    "precision": 0.77,
+    "recall": 0.603
+   },
+   "holdout": {
+    "T": 63,
+    "F": 16,
+    "M": 67,
+    "f1": 0.6029,
+    "small_hit": 18,
+    "small_n": 49,
+    "precision": 0.797,
+    "recall": 0.485
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 1,
+      "found_iou20": 1
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 8,
+    "found20": 8,
+    "concept_false": 3
+   }
+  }
+ },
+ "yolox_tiny": {
+  "plain": {
+   "thr": 0.25,
+   "tile_thr": null,
+   "dev": {
+    "T": 190,
+    "F": 79,
+    "M": 127,
+    "f1": 0.6485,
+    "small_hit": 58,
+    "small_n": 125,
+    "precision": 0.706,
+    "recall": 0.599
+   },
+   "holdout": {
+    "T": 66,
+    "F": 26,
+    "M": 64,
+    "f1": 0.5946,
+    "small_hit": 19,
+    "small_n": 49,
+    "precision": 0.717,
+    "recall": 0.508
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 7,
+    "found20": 7,
+    "concept_false": 4
+   }
+  },
+  "tiled": {
+   "thr": 0.25,
+   "tile_thr": 0.45,
+   "dev": {
+    "T": 206,
+    "F": 107,
+    "M": 111,
+    "f1": 0.654,
+    "small_hit": 69,
+    "small_n": 125,
+    "precision": 0.658,
+    "recall": 0.65
+   },
+   "holdout": {
+    "T": 70,
+    "F": 34,
+    "M": 60,
+    "f1": 0.5983,
+    "small_hit": 20,
+    "small_n": 49,
+    "precision": 0.673,
+    "recall": 0.538
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 7,
+    "found20": 7,
+    "concept_false": 4
+   }
+  }
+ },
+ "yolox_s": {
+  "plain": {
+   "thr": 0.4,
+   "tile_thr": null,
+   "dev": {
+    "T": 195,
+    "F": 81,
+    "M": 122,
+    "f1": 0.6577,
+    "small_hit": 54,
+    "small_n": 125,
+    "precision": 0.707,
+    "recall": 0.615
+   },
+   "holdout": {
+    "T": 70,
+    "F": 27,
+    "M": 60,
+    "f1": 0.6167,
+    "small_hit": 20,
+    "small_n": 49,
+    "precision": 0.722,
+    "recall": 0.538
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 1,
+      "found_iou20": 1
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 7,
+    "found20": 7,
+    "concept_false": 2
+   }
+  },
+  "tiled": {
+   "thr": 0.5,
+   "tile_thr": 0.7,
+   "dev": {
+    "T": 180,
+    "F": 48,
+    "M": 137,
+    "f1": 0.6606,
+    "small_hit": 46,
+    "small_n": 125,
+    "precision": 0.789,
+    "recall": 0.568
+   },
+   "holdout": {
+    "T": 66,
+    "F": 19,
+    "M": 64,
+    "f1": 0.614,
+    "small_hit": 19,
+    "small_n": 49,
+    "precision": 0.776,
+    "recall": 0.508
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 1,
+      "found_iou20": 1
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 7,
+    "found20": 7,
+    "concept_false": 3
+   }
+  }
+ },
+ "dfine_s_o365": {
+  "plain": {
+   "thr": 0.55,
+   "tile_thr": null,
+   "dev": {
+    "T": 173,
+    "F": 68,
+    "M": 144,
+    "f1": 0.6201,
+    "small_hit": 56,
+    "small_n": 125,
+    "precision": 0.718,
+    "recall": 0.546
+   },
+   "holdout": {
+    "T": 70,
+    "F": 18,
+    "M": 60,
+    "f1": 0.6422,
+    "small_hit": 21,
+    "small_n": 49,
+    "precision": 0.795,
+    "recall": 0.538
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 3
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 1,
+      "found_iou20": 1
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 10,
+    "found20": 11,
+    "concept_false": 9
+   }
+  },
+  "tiled": {
+   "thr": 0.55,
+   "tile_thr": 0.75,
+   "dev": {
+    "T": 175,
+    "F": 71,
+    "M": 142,
+    "f1": 0.6217,
+    "small_hit": 56,
+    "small_n": 125,
+    "precision": 0.711,
+    "recall": 0.552
+   },
+   "holdout": {
+    "T": 70,
+    "F": 19,
+    "M": 60,
+    "f1": 0.6393,
+    "small_hit": 21,
+    "small_n": 49,
+    "precision": 0.787,
+    "recall": 0.538
+   },
+   "extra": {
+    "per_concept": {
+     "cabinet": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 3
+     },
+     "glass": {
+      "n": 3,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "phone": {
+      "n": 3,
+      "found_iou40": 3,
+      "found_iou20": 3
+     },
+     "remote": {
+      "n": 2,
+      "found_iou40": 1,
+      "found_iou20": 1
+     },
+     "spoon": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     },
+     "carpet": {
+      "n": 2,
+      "found_iou40": 2,
+      "found_iou20": 2
+     },
+     "key": {
+      "n": 2,
+      "found_iou40": 0,
+      "found_iou20": 0
+     }
+    },
+    "n": 17,
+    "found40": 10,
+    "found20": 11,
+    "concept_false": 9
+   }
+  }
+ }
+}

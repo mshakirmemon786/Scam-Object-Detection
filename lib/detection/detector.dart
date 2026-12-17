@@ -1,28 +1,33 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 
 import 'package:flutter/services.dart';
 
+import 'postprocess.dart';
 import 'tflite_engine.dart';
 
-/// The models bundled with the app. Only [ssd] and [yolo] produce boxes;
-/// [mobilenet] and [posenet] are exposed under Settings > Advanced.
-enum ModelKind { ssd, yolo, mobilenet, posenet }
+/// The models bundled with the app. [efficientdet] (default), [ssd] ("Fast
+/// mode") and [yolo] produce boxes; [mobilenet] and [posenet] are exposed under
+/// Settings > Advanced.
+enum ModelKind { efficientdet, ssd, yolo, mobilenet, posenet }
 
 extension ModelKindInfo on ModelKind {
   String get title => switch (this) {
-        ModelKind.ssd => 'SSD MobileNet',
+        ModelKind.efficientdet => 'EfficientDet-Lite2',
+        ModelKind.ssd => 'Fast mode (SSD MobileNet)',
         ModelKind.yolo => 'Tiny YOLOv2',
         ModelKind.mobilenet => 'MobileNet (classifier)',
         ModelKind.posenet => 'PoseNet (body points)',
       };
 
   String get description => switch (this) {
-        ModelKind.ssd => 'Fast, balanced. 80 everyday object types.',
+        ModelKind.efficientdet =>
+          'Default. Most accurate of the small models. 80 everyday object types.',
+        ModelKind.ssd =>
+          'The older, faster model. Less accurate, misses small objects.',
         ModelKind.yolo => 'Slower, larger. 80 everyday object types.',
         ModelKind.mobilenet =>
           'Names what the whole camera view looks like. No boxes.',
@@ -30,6 +35,7 @@ extension ModelKindInfo on ModelKind {
       };
 
   String get modelAsset => switch (this) {
+        ModelKind.efficientdet => 'assets/camera/efficientdet_lite2_int8.tflite',
         ModelKind.ssd => 'assets/camera/ssd_mobilenet.tflite',
         ModelKind.yolo => 'assets/camera/yolov2_tiny.tflite',
         ModelKind.mobilenet => 'assets/camera/mobilenet_v1_1.0_224.tflite',
@@ -38,6 +44,7 @@ extension ModelKindInfo on ModelKind {
       };
 
   String? get labelsAsset => switch (this) {
+        ModelKind.efficientdet => 'assets/camera/efficientdet_lite2.txt',
         ModelKind.ssd => 'assets/camera/ssd_mobilenet.txt',
         ModelKind.yolo => 'assets/camera/yolov2_tiny.txt',
         ModelKind.mobilenet => 'assets/camera/mobilenet_v1_1.0_224.txt',
@@ -45,7 +52,10 @@ extension ModelKindInfo on ModelKind {
       };
 
   /// Produces boxes (usable on a gallery image too).
-  bool get isDetector => this == ModelKind.ssd || this == ModelKind.yolo;
+  bool get isDetector =>
+      this == ModelKind.efficientdet ||
+      this == ModelKind.ssd ||
+      this == ModelKind.yolo;
 }
 
 /// One detected object. [box] is normalised (0..1) in the upright image.
@@ -75,7 +85,14 @@ class FrameResult {
     this.detections = const [],
     this.classifications = const [],
     this.keypoints = const [],
+    this.inferMs = 0,
+    this.workMs = 0,
   });
+
+  /// Milliseconds spent inside the model (last `invoke`) and in the whole
+  /// worker job (image conversion + model + clean-up). 0 if not measured.
+  final int inferMs;
+  final int workMs;
 
   final List<Detection> detections;
   final List<Classification> classifications;
@@ -88,35 +105,78 @@ class FrameResult {
 }
 
 /// The synchronous detection logic. It runs inside the worker isolate (see
-/// [Detector]); thresholds are the ones the original app used (tuning them is
-/// a separate task).
+/// [Detector]). Thresholds and merging rules live in [DetectionConfig] /
+/// postprocess.dart (picked on the test images, not guessed).
 class DetectorCore {
   final TfliteEngine _engine = TfliteEngine();
   ModelKind? _kind;
 
   bool get isReady => _engine.isLoaded && _kind != null;
 
-  void load(ModelKind kind, Uint8List modelBytes, List<String> labels) {
+  void load(ModelKind kind, Uint8List modelBytes, List<String> labels,
+      {int threads = 4, bool xnnpack = true}) {
     _kind = null;
-    _engine.loadModelBytes(modelBytes, labels, name: kind.modelAsset);
+    _engine.loadModelBytes(modelBytes, labels,
+        name: kind.modelAsset, threads: threads, xnnpack: xnnpack);
     _kind = kind;
   }
 
+  int get lastInvokeMs => _engine.lastInvokeMs;
+  bool get usesDelegate => _engine.usesDelegate;
+
   FrameResult runFrame(FrameData frame,
-      {required int rotation, required bool mirror}) {
+      {required int rotation, required bool mirror, List<double>? crop}) {
+    final sw = Stopwatch()..start();
+    final r0 = _runFrame(frame, rotation: rotation, mirror: mirror, crop: crop);
+    final r = FrameResult(
+        detections: r0.detections,
+        classifications: r0.classifications,
+        keypoints: r0.keypoints,
+        inferMs: _engine.lastInvokeMs,
+        workMs: sw.elapsedMilliseconds);
+    if (crop == null) return r;
+    // Boxes are relative to the crop: map them back to the whole view.
+    return FrameResult(inferMs: r.inferMs, workMs: r.workMs, detections: [
+      for (final d in r.detections)
+        Detection(
+            d.label,
+            d.confidence,
+            Rect.fromLTWH(
+                crop[0] + d.box.left * crop[2],
+                crop[1] + d.box.top * crop[3],
+                d.box.width * crop[2],
+                d.box.height * crop[3])),
+    ]);
+  }
+
+  FrameResult _runFrame(FrameData frame,
+      {required int rotation, required bool mirror, List<double>? crop}) {
     final kind = _kind;
     if (kind == null || !_engine.isLoaded) return FrameResult.empty;
     _engine.frameRotation = rotation;
     _engine.frameMirror = mirror;
+    _engine.frameCrop = crop;
     switch (kind) {
+      case ModelKind.efficientdet:
+        return FrameResult(
+            detections: cleanDetections(
+                _toDetections(_engine.efficientDetOnFrame(frame,
+                    threshold: DetectionConfig.edCameraThreshold)),
+                DetectionConfig.edCameraThreshold));
       case ModelKind.ssd:
         return FrameResult(
-            detections: _toDetections(_engine.ssdOnFrame(frame,
-                threshold: 0.4, numResultsPerClass: 1)));
+            detections: cleanDetections(
+                _toDetections(_engine.ssdOnFrame(frame,
+                    threshold: DetectionConfig.ssdThreshold,
+                    numResultsPerClass: 10)),
+                DetectionConfig.ssdThreshold));
       case ModelKind.yolo:
         return FrameResult(
-            detections: _toDetections(_engine.yoloOnFrame(frame,
-                threshold: 0.2, numResultsPerClass: 1)));
+            detections: cleanDetections(
+                _toDetections(_engine.yoloOnFrame(frame,
+                    threshold: DetectionConfig.yoloThreshold,
+                    numResultsPerClass: 50)),
+                DetectionConfig.yoloThreshold));
       case ModelKind.mobilenet:
         return FrameResult(
             classifications: _engine
@@ -148,12 +208,35 @@ class DetectorCore {
     }
     if (kind == ModelKind.yolo) {
       return FrameResult(
-          detections: _toDetections(await _engine.yoloOnImage(path,
-              threshold: 0.3, numResultsPerClass: 1)));
+          detections: cleanDetections(
+              _toDetections(await _engine.yoloOnImage(path,
+                  threshold: DetectionConfig.yoloThreshold,
+                  numResultsPerClass: 50)),
+              DetectionConfig.yoloThreshold));
+    }
+    // SSD / EfficientDet: whole image + 2x2 overlapping tiles for small
+    // objects, merged.
+    final sw = Stopwatch()..start();
+    final tiles = tileRegions();
+    final regions = [for (final t in tiles) [t.left, t.top, t.width, t.height]];
+    final ed = kind == ModelKind.efficientdet;
+    final thr = ed ? DetectionConfig.edGalleryThreshold : DetectionConfig.ssdThreshold;
+    final tileThr = ed ? DetectionConfig.edTileScore : DetectionConfig.tileScore;
+    final raw = ed
+        ? await _engine.efficientDetOnImageRegions(path, regions, threshold: thr)
+        : await _engine.ssdOnImageRegions(path, regions, threshold: thr);
+    final whole = _toDetections(raw.first);
+    final tileHits = <Detection>[];
+    for (var i = 0; i < tiles.length; i++) {
+      for (final d in _toDetections(raw[i + 1])) {
+        final box = tileBoxToImage(d.box, tiles[i]);
+        if (box != null) tileHits.add(Detection(d.label, d.confidence, box));
+      }
     }
     return FrameResult(
-        detections: _toDetections(
-            await _engine.ssdOnImage(path, numResultsPerClass: 1)));
+        detections: mergeTiled(whole, tileHits, thr, tileScore: tileThr),
+        inferMs: _engine.lastInvokeMs,
+        workMs: sw.elapsedMilliseconds);
   }
 
   static List<Detection> _toDetections(List<Map<String, dynamic>> raw) {
@@ -195,6 +278,8 @@ List<Object?> _encode(FrameResult r) => [
       [for (final d in r.detections) [d.label, d.confidence, d.box.left, d.box.top, d.box.width, d.box.height]],
       [for (final c in r.classifications) [c.label, c.confidence]],
       [for (final k in r.keypoints) [k.part, k.point.dx, k.point.dy, k.score]],
+      r.inferMs,
+      r.workMs,
     ];
 
 FrameResult _decode(List<Object?> m) {
@@ -210,7 +295,12 @@ FrameResult _decode(List<Object?> m) {
       .map((e) => PoseKeypoint((e as List)[0] as String,
           Offset(e[1] as double, e[2] as double), e[3] as double))
       .toList();
-  return FrameResult(detections: dets, classifications: cls, keypoints: kps);
+  return FrameResult(
+      detections: dets,
+      classifications: cls,
+      keypoints: kps,
+      inferMs: m[3] as int,
+      workMs: m[4] as int);
 }
 
 /// Worker entry point (top level so it can be spawned).
@@ -227,8 +317,9 @@ Future<void> _detectorWorkerMain(SendPort toMain) async {
         case 'load':
           final kind = ModelKind.values[msg[3] as int];
           final bytes = (msg[4] as TransferableTypedData).materialize().asUint8List();
-          core.load(kind, bytes, (msg[5] as List).cast<String>());
-          reply.send([id, true, null]);
+          core.load(kind, bytes, (msg[5] as List).cast<String>(),
+              threads: msg[6] as int, xnnpack: msg[7] as bool);
+          reply.send([id, true, core.usesDelegate]);
         case 'frame':
           final planes = [
             for (final p in (msg[3] as List)) (p as TransferableTypedData).materialize().asUint8List()
@@ -241,7 +332,9 @@ Future<void> _detectorWorkerMain(SendPort toMain) async {
             uvPixelStride: msg[7] as int,
           );
           final r = core.runFrame(frame,
-              rotation: msg[8] as int, mirror: msg[9] as bool);
+              rotation: msg[8] as int,
+              mirror: msg[9] as bool,
+              crop: (msg[10] as List?)?.cast<double>());
           reply.send([id, true, _encode(r)]);
         case 'image':
           final r = await core.runImage(msg[3] as String);
@@ -264,9 +357,15 @@ class Detector {
   final Map<int, Completer<Object?>> _pending = {};
   int _nextId = 0;
   ModelKind? _kind;
+  int _threads = 4;
+  bool _xnnpack = true;
   bool _closed = false;
 
+  /// True when the XNNPACK delegate is really running (false = plain CPU).
+  bool delegateActive = false;
+
   ModelKind? get kind => _kind;
+  int get threads => _threads;
   bool get isReady => _worker != null && _kind != null && !_closed;
 
   Future<void> _ensureWorker() async {
@@ -296,9 +395,13 @@ class Detector {
     return c.future;
   }
 
-  Future<void> load(ModelKind kind) async {
+  Future<void> load(ModelKind kind, {int threads = 4, bool xnnpack = true}) async {
     if (_closed) throw StateError('Detector is closed');
-    if (isReady && _kind == kind) return;
+    if (isReady && _kind == kind && _threads == threads && _xnnpack == xnnpack) {
+      return;
+    }
+    _threads = threads;
+    _xnnpack = xnnpack;
     _kind = null;
     await _ensureWorker();
     final bytes = await rootBundle.load(kind.modelAsset);
@@ -307,12 +410,15 @@ class Detector {
         : LineSplitter.split(await rootBundle.loadString(kind.labelsAsset!))
             .map((e) => e.trim())
             .toList();
-    await _request('load', [
+    final active = await _request('load', [
       kind.index,
       TransferableTypedData.fromList(
           [bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes)]),
       labels,
+      threads,
+      xnnpack,
     ]);
+    delegateActive = active == true;
     _kind = kind;
   }
 
@@ -320,7 +426,9 @@ class Detector {
   /// camera may reuse its buffer as soon as this returns. [rotation]/[mirror]
   /// see [TfliteEngine.frameRotation].
   Future<FrameResult> runFrame(CameraImage frame,
-      {required int rotation, required bool mirror}) async {
+      {required int rotation,
+      required bool mirror,
+      List<double>? crop}) async {
     if (!isReady) return FrameResult.empty;
     final data = FrameData.fromCameraImage(frame);
     final planes = [
@@ -334,6 +442,7 @@ class Detector {
       data.uvPixelStride,
       rotation,
       mirror,
+      crop,
     ]);
     return _decode(r as List<Object?>);
   }

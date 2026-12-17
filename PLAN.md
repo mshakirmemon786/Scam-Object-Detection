@@ -387,3 +387,74 @@ Console access to `sciamlogin` **not confirmed** -> anything needing it is **BLO
 | Listing assets | App icon 512x512 PNG, feature graphic 1024x500, >= 2 phone screenshots (use `docs/screenshots/after/device/`), short (80) + full description (4000), category, contact email. Content rating questionnaire, target audience. | Play Console |
 | Permissions | `CAMERA` (declared in Data safety, runtime request done), `INTERNET`. No storage permission (system photo picker). | — |
 | `flutter_litert` provenance | pub.dev publisher **`google.dev`** (verified publisher), repo [google-ai-edge/flutter_litert](https://github.com/google-ai-edge/flutter_litert), license **Apache-2.0** ([LICENSE](https://github.com/google-ai-edge/flutter_litert/blob/main/LICENSE)), latest 4.4.0 (2026-12-14), not archived. Started as a fork of `tflite_flutter`; older versions list the original author's repo (`hugocornellier/flutter_litert`) as homepage — the project is now under Google's org. Package page: [pub.dev/packages/flutter_litert](https://pub.dev/packages/flutter_litert). Models: SSD MobileNet / YOLOv2 / MobileNet / PoseNet files come from the original 2022 project — **their original sources/licences are not recorded in the repo; trace them before publishing** (open task). |
+
+---
+
+## 10. STATUS WHEN TESTING WAS STOPPED (2026-12-17, by user request)
+- DONE: Part A (redesign) complete and committed on branch `redesign`: new theme, 23 screens light+dark, analyze 0 errors, release APK built.
+- DONE: Part B host tests: 233 pass (validators, auth contract, auth flows, navigation, picker cancel, 168-case layout matrix).
+- DONE: emulator integration run 22/23 pass: Firebase Auth Emulator contract, gallery (EXIF, portrait, 6000px, no-object, corrupt), camera open/close x10, 5 min run.
+- FIXED+COMMITTED: Google button overflow, forgot-password email enumeration, detection moved to a background isolate.
+- FAILED: 1 integration test (flash toggle, timing); manual check shows flash works. Emulator rebooted mid-run (overload).
+- NOT TESTED: release-build flows (onboarding to login on release, airplane-mode message), release AOT fps (emulator numbers unusable), live Firebase login, real phone.
+- BLOCKED: Google Sign-In: this machine's debug SHA-1 differs from the one in `google-services.json`; needs Firebase console access.
+- OPEN: gradient image gave "person 16%" (threshold 0.1, tuning is Phase 3); 4 gallery YouTube links look like placeholders.
+- UNCOMMITTED: camera stats/`kDebugMode` import, flash-test wait change, `firebase_emulator/` leftovers (if any); no commit made after the stop.
+- REMAINING: write TEST_REPORT.md, commit, release-flow + flash re-test, real-phone 10-minute checklist.
+- Still running (started by me): Firebase Auth emulator (npx) and the Android emulator; stop them when convenient.
+
+---
+
+## 11. CAMERA CONTROLS (2026-12-17, uncommitted on `redesign`)
+
+Files: `lib/features/camera/camera_page.dart`, `camera_geometry.dart` (pure helpers), `lib/detection/{detector,tflite_engine}.dart` (crop support), `detection_widgets.dart` (labels clamped to visible area). Model and thresholds untouched.
+
+| Feature | How | Status |
+|---|---|---|
+| Zoom | pinch (2 fingers) + 1x/2x/... buttons (only levels inside device min/max) + indicator; camera zooms preview and frames, so detection sees the zoomed view; boxes are re-scaled about the centre while zoom changes | host logic tested; **real zoom NOT TESTED** |
+| Tap to focus | tap -> normalised preview point -> `setFocusPoint` + `setExposurePoint` (plugin handles rotation), ring, back to auto after 4 s; errors swallowed | mapping unit-tested; **real focus NOT TESTED** |
+| Tap to identify | smallest box under tap is selected, highlighted, others dimmed, first in sheet; empty spot -> detection on a 40% crop of the camera frame (higher effective resolution), else "Not sure, move closer or zoom in"; follows by label+overlap, crop re-check if lost, auto-clear after 4 s; tap again / X / "Show all" clears | logic unit-tested; **on-device NOT TESTED** |
+| Gestures/layout | gestures only on preview; buttons and sheet sit above it; reset zoom/focus/selection on camera switch and resume; labels kept inside visible area; sheet bottom padding = safe area | emulator NOT run |
+
+Checks: analyze 0 errors; `camera_geometry_test` + layout matrix = 179 pass; release APK built (149.2 MB). 5-minute camera test not run (as asked).
+
+---
+
+## 12. DETECTION ENGINE FIX (2026-12-17, uncommitted on `redesign`; models unchanged)
+
+**Test set** (`test_images/`, git-ignored, 41 images): 38 COCO val2017 photos (CC BY / CC BY-SA, many small home/table objects; human COCO labels = truth; source+licence per file in `test_images/SOURCES.csv`), the user's own photo (`my_photo.jpg`, truth boxes drawn by eye), 2 synthetic "nothing here" images. 10 COCO images are a **holdout** (never used to pick numbers); the two-cats photo and the user's photo are in the dev part. Scoring: a detection is *correct* if same class + IoU>=0.4 with a truth box (>=24x24 px); *wrong* otherwise; *missed* = truth with no match. Unlabeled-but-real objects count as wrong, so precision is understated. Tools: `tool/eval/` (`make_gt.py`, `ref.py` Python reference, `steps.py` table, `run_dump.sh` + `integration_test/detect_dump_test.dart` run the real app engine on the emulator, `score_dump.py`).
+
+**Pipeline check (app vs independent Python/ai-edge-litert reference):** label offset (+1, "???" first line) OK; RGB order OK (BGR drops F1 .45 -> .40); normalisation OK (SSD is uint8-quantised, raw 0-255); orientation OK (EXIF 3/6/8 variants identical on device); stretch resize (no letterbox) is what the model expects (letterbox F1 .40). Device vs Python after-fix scores: 128/75/189 vs 125/63/192 (correct/wrong/missed) = same within resize/JPEG noise. **No pipeline bug found; the problems were post-processing + the model.**
+
+**Fixes, each measured on DEV (31 imgs; SSD, python reference `steps.py`):**
+| step | correct | wrong | missed | F1 |
+|---|---|---|---|---|
+| 0 before (1 per class, thr 0.1) | 69 | 58 | 248 | 0.31 |
+| 1 no 1-per-class limit | 124 | 163 | 193 | 0.41 |
+| 2 + threshold 0.5 (plateau 0.5-0.55 on dev) | 116 | 77 | 201 | 0.45 |
+| 3 + merge same-label duplicates (IoU>.5 / IoS>.85) | 110 | 56 | 207 | 0.46 |
+| 4 + stronger label wins on same area (IoU>=.7; cat-on-couch kept) | 110 | 56 | 207 | 0.46 |
+| 5 + tiled small-object pass (2x2 tiles, small + >=0.6 only) | 125 | 63 | 192 | 0.50 |
+
+**On the real app engine (emulator dump):** before DEV 75/55/242 (F1 .34); after DEV 128/75/189 (F1 .49); **HOLDOUT before 23/27/107 (F1 .26) -> after 42/17/88 (F1 .44)** (python ref on holdout: before 23/27/107, after 39/17/91). Tiny YOLOv2 (Settings > Advanced) is worse (DEV F1 .37, HOLDOUT .34); same cleaning applied.
+
+**Camera:** same cleaning per frame (thr 0.5 SSD / 0.35 YOLO, no 1-per-class) + `StableTracker` (shown only after 3 frames in a row, kept 2 missed frames, box/confidence smoothed). Logic unit-tested; **real-camera quality NOT TESTED** (emulator scene has no COCO objects).
+
+**Must-check results (device, release-equivalent debug build):**
+- Two-cats photo: before `cat 73, bed 49, scissors 31, couch 29` (one cat); after `cat 73, remote 66, cat 60, bed 50`: **2 cats found, no scissors**; only 1 of 2 remotes, and `bed` instead of `couch` (the model never gives couch >0.3). Not 100%.
+- Gradient + flat image: **nothing found** (strict test restored: `detections isEmpty` + "Nothing found"), before: refrigerator 18%, airplane 17%.
+- 6000x4500 image: prepare 11.3 s -> **1.6 s** (platform codec decodes at reduced size; falls back to pure Dart); whole gallery path 12.8 s -> 3.7 s on the (slow) emulator; typical 640 px photo ~1.2 s incl. 5 SSD runs (tiles).
+- User's photo: before 7 boxes (potted plant 46, cake 45, vase 66, table 59, chair/traffic light/bowl nonsense); after `vase 66, dining table 56`. Real objects present: cactus pot (called vase), donut, notebook, phone: the model cannot name them. After is cleaner but misses the (weak, 46%) potted plant.
+
+**Gallery screen:** labels no longer overlap (placement avoids earlier labels), same objects grouped ("cat x2 / 73% . 60%", tap highlights every box of that kind), list has an always-visible scrollbar + a "Scroll for more" pill while more is below. Tests: `test/unit/postprocess_test.dart`, `test/widget/gallery_result_body_test.dart`, integration gallery group 12/12 (incl. strict gradient, two cats), camera zoom/tap/switch smoke test passes (zoom presets 0 on emulator = **zoom/focus real-device NOT TESTED**). Screenshots: `docs/screenshots/engine_fix/` (before_/after_ my_photo, two_cats). Host tests (unit+widget) 265 pass; golden screenshots under `docs/screenshots/after/ui` were **not regenerated** (result layout changed).
+
+**What still fails / honest verdict:** best F1 ~0.5 on dev, ~0.44 on holdout; recall only ~0.3-0.4 (small, cluttered, non-COCO objects missed; many "book/chair" are not labeled in COCO so shown as wrong). Post-processing and tiling gave about +0.18 F1, but SSD MobileNet v1 (2017, 300 px) is the limit: **the model should be replaced** (candidates in section 4: EfficientDet-Lite2 / SSDLite-MobileNetV3 / YOLOX, Apache-2.0; AGPL YOLOv8/11 only if licence ok) and the same `tool/eval` set can compare them. Other open: label `couch` vs `bed`, the donut/notebook photo, real-phone speed (ARM) and camera boxes with the tracker, 4 gallery YouTube placeholders, release signing.
+
+## 13. EFFICIENTDET-LITE2 (int8) FOR CAMERA + GALLERY (2026-12-17, uncommitted on `redesign`)
+**Model:** `assets/camera/efficientdet_lite2_int8.tflite` (7.6 MB, from tfhub.dev/tensorflow/lite-model/efficientdet/lite2/detection/metadata/1 = Kaggle tensorflow/efficientdet tfLite lite2-detection-metadata). Licence: Apache-2.0 (stated inside the model's own metadata; code google/automl Apache-2.0; Kaggle page itself not readable by me). Input 448x448 uint8 RGB, stretch; outputs boxes(ymin,xmin,ymax,xmax 0-1), classes (COCO id-1), scores, count; labels = the model's own `labelmap.txt` (90 lines, gaps = "???", checked vs COCO ids, unit test). Comparison of 6 models: `docs/model_compare/`. SSD stays as "Fast mode" (Advanced).
+**Thresholds (DEV only):** camera 0.40, no tiling (+ tracker); gallery 0.35 + tiles at 0.45 (tiling +0.02 F1 dev, +0.03 holdout). Settings > Advanced: "Show detection speed" (off), threads 2/4, XNNPACK on/off (falls back to CPU).
+**App engine (emulator), correct/wrong/missed, F1:** DEV SSD 122/76/195 .47 -> ED 191/57/126 .68; HOLDOUT SSD 41/18/89 .43 -> ED 62/21/68 .58 (Python ref 63/16/67 .60). Two cats: 2 cats + 2 remotes found; empty images: nothing found.
+**Not identical:** app vs Python agree on 80/88 detections (10 holdout images, 4 identical); borderline scores differ up to 0.08 (int8 + resize, even Python-vs-Python differs). XNNPACK vs plain CPU also differs slightly. Emulator: XNNPACK ~10x faster than plain CPU (x86 only; phone speed UNKNOWN, 2T beat 4T on the emulator).
+**Open issues:** 6000x4500 image took 9-15 s in the last tests (3.7 s before ED): OPEN. Camera integration tests did NOT finish (permission lost after reinstall): camera/zoom/focus/tap with ED = NOT TESTED. Release APK x86_64 only opened (onboarding); login blocks, so release gallery/camera detection = NOT TESTED. Golden screenshots NOT regenerated (Advanced page changed). Host tests 268 pass, analyze 2 infos.
+**APKs:** `build/app/outputs/flutter-apk/app-{arm64-v8a 110, armeabi-v7a 102, x86_64 114.5} MB-release.apk` (app-release.apk 156 MB is an old fat build).
+**Phone test:** install arm64 APK, Settings > Advanced > "Show detection speed" on, open camera, note ms; try threads 2 vs 4 and XNNPACK off; ~10 objects (cup, spoon, remote, phone, book). Old models deletable later: yolov2_tiny 44.9 MB, mobilenet 16.9 MB, posenet 5.0 MB (all still used by Advanced; SSD 4.2 MB kept).

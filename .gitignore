@@ -51,5 +51,9 @@ ios/Flutter/flutter_export_environment.sh
 linux/flutter/ephemeral/
 
 # Local scratch
-test_images/_results/
+test_images/
 android/build/
+
+# Eval dumps and logs
+dumps/
+*-debug.log

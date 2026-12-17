@@ -83,7 +83,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Advanced'));
     await t.pumpAndSettle();
-    expect(services.settings.model, ModelKind.ssd);
+    expect(services.settings.model, ModelKind.efficientdet);
     await t.tap(find.text('Tiny YOLOv2'));
     await t.pumpAndSettle();
     expect(services.settings.model, ModelKind.yolo);
@@ -96,7 +96,29 @@ void main() {
     expect(again.settings.model, ModelKind.yolo);
   });
 
-  testWidgets('advanced lists all four models with descriptions', (t) async {
+  testWidgets('advanced: speed switch is off by default, saved, threads 2/4',
+      (t) async {
+    final services = await makeServices(auth: demoAuth(signedIn: true));
+    await _home(t, services: services);
+    await t.tap(find.byTooltip('Settings'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Advanced'));
+    await t.pumpAndSettle();
+    expect(services.settings.showSpeed, isFalse);
+    expect(services.settings.threads, 4);
+    expect(services.settings.xnnpack, isTrue);
+    await t.tap(find.text('Show detection speed'));
+    await t.pumpAndSettle();
+    expect(services.settings.showSpeed, isTrue);
+    await t.tap(find.text('2'));
+    await t.pumpAndSettle();
+    expect(services.settings.threads, 2);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('show_detection_speed'), isTrue);
+    expect(prefs.getInt('detection_threads'), 2);
+  });
+
+  testWidgets('advanced lists all models with descriptions', (t) async {
     await _home(t);
     await t.tap(find.byTooltip('Settings'));
     await t.pumpAndSettle();

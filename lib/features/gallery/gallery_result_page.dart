@@ -13,6 +13,7 @@ import '../../core/widgets/app_snackbar.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/state_views.dart';
 import '../../detection/detector.dart';
+import '../../detection/postprocess.dart';
 import '../../detection/tflite_engine.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
@@ -61,8 +62,10 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
       final settings = AppScope.of(context).settings;
       final tmp = await getTemporaryDirectory();
       final prepared = await TfliteEngine.prepareImage(_path, tmp.path);
-      final kind = settings.model.isDetector ? settings.model : ModelKind.ssd;
-      await _detector.load(kind);
+      final kind =
+          settings.model.isDetector ? settings.model : ModelKind.efficientdet;
+      await _detector.load(kind,
+          threads: settings.threads, xnnpack: settings.xnnpack);
       final result = await _detector.runImage(prepared.path);
       if (!mounted) return;
       setState(() {
@@ -182,7 +185,7 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
 }
 
 /// The result content: annotated image + list or "nothing found".
-class ResultBody extends StatelessWidget {
+class ResultBody extends StatefulWidget {
   const ResultBody({
     super.key,
     required this.image,
@@ -194,84 +197,176 @@ class ResultBody extends StatelessWidget {
 
   final PreparedImage image;
   final FrameResult result;
+
+  /// Index (in `result.detections`) of the tapped object; its whole group
+  /// (every box with that label) is emphasised.
   final int? selected;
   final ValueChanged<int> onSelect;
   final Key? shotKey;
 
   @override
+  State<ResultBody> createState() => _ResultBodyState();
+}
+
+class _ResultBodyState extends State<ResultBody> {
+  final ScrollController _scroll = ScrollController();
+  final ValueNotifier<bool> _moreBelow = ValueNotifier(false);
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_update);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+  }
+
+  @override
+  void didUpdateWidget(ResultBody old) {
+    super.didUpdateWidget(old);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _moreBelow.dispose();
+    super.dispose();
+  }
+
+  void _update() {
+    if (!mounted || !_scroll.hasClients) return;
+    _moreBelow.value = _scroll.position.extentAfter > 24;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final img = image;
+    final img = widget.image;
+    final result = widget.result;
     final dets = result.detections;
+    final groups = groupDetections(dets);
+    final sel = widget.selected;
+    final selLabel = sel != null && sel < dets.length ? dets[sel].label : null;
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-              AppSpace.m, AppSpace.xs, AppSpace.m, AppSpace.m),
+        child: Stack(
           children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.5),
-              child: Center(
-                heightFactor: 1,
-                child: ClipRRect(
-                  borderRadius: AppRadius.cardBr,
-                  child: AspectRatio(
-                    aspectRatio: img.width / img.height,
-                    child: RepaintBoundary(
-                      key: shotKey,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Semantics(
-                            label: dets.isEmpty
-                                ? 'Your photo. No objects found.'
-                                : 'Your photo with ${dets.length} detected objects.',
-                            image: true,
-                            child: Image.file(File(img.path), fit: BoxFit.fill),
+            Scrollbar(
+              controller: _scroll,
+              thumbVisibility: true,
+              child: ListView(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(
+                    AppSpace.m, AppSpace.xs, AppSpace.m, 72),
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(context).height * 0.5),
+                    child: Center(
+                      heightFactor: 1,
+                      child: ClipRRect(
+                        borderRadius: AppRadius.cardBr,
+                        child: AspectRatio(
+                          aspectRatio: img.width / img.height,
+                          child: RepaintBoundary(
+                            key: widget.shotKey,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Semantics(
+                                  label: dets.isEmpty
+                                      ? 'Your photo. No objects found.'
+                                      : 'Your photo with ${dets.length} detected objects.',
+                                  image: true,
+                                  child: Image.file(File(img.path),
+                                      fit: BoxFit.fill),
+                                ),
+                                DetectionOverlay(
+                                    result: result, highlightLabel: selLabel),
+                              ],
+                            ),
                           ),
-                          DetectionOverlay(result: result, selected: selected),
-                        ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.l),
+                  if (dets.isEmpty)
+                    const SizedBox(
+                      height: 280,
+                      child: EmptyState(
+                        title: 'Nothing found',
+                        message:
+                            'Scaim looks for 80 everyday things like people, pets, vehicles, furniture and food. Try a clearer photo or a different angle.',
+                      ),
+                    )
+                  else ...[
+                    Padding(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                      child: Semantics(
+                        header: true,
+                        liveRegion: true,
+                        child: Text(
+                          dets.length == 1
+                              ? '1 object found'
+                              : '${dets.length} objects found',
+                          style: context.text.titleLarge,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpace.s),
+                    for (final g in groups)
+                      ConfidenceRow(
+                        label: g.title,
+                        detail: g.detail,
+                        confidence: g.best,
+                        selected: selLabel == g.label,
+                        onTap: () => widget.onSelect(g.indices.first),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            // "There is more below": shown while the list can still scroll.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: AppSpace.s,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _moreBelow,
+                builder: (context, more, _) => IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: more && dets.isNotEmpty ? 1 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: Center(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.scheme.inverseSurface,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpace.m, vertical: AppSpace.s),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('Scroll for more',
+                                  style: context.text.labelMedium?.copyWith(
+                                      color: context.scheme.onInverseSurface)),
+                              const SizedBox(width: 4),
+                              Icon(Icons.keyboard_arrow_down_rounded,
+                                  size: 18,
+                                  color: context.scheme.onInverseSurface),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: AppSpace.l),
-            if (dets.isEmpty)
-              const SizedBox(
-                height: 280,
-                child: EmptyState(
-                  title: 'Nothing found',
-                  message:
-                      'Scaim looks for 80 everyday things like people, pets, vehicles, furniture and food. Try a clearer photo or a different angle.',
-                ),
-              )
-            else ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
-                child: Semantics(
-                  header: true,
-                  liveRegion: true,
-                  child: Text(
-                    dets.length == 1
-                        ? '1 object found'
-                        : '${dets.length} objects found',
-                    style: context.text.titleLarge,
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpace.s),
-              for (var i = 0; i < dets.length; i++)
-                ConfidenceRow(
-                  label: dets[i].label,
-                  confidence: dets[i].confidence,
-                  selected: selected == i,
-                  onTap: () => onSelect(i),
-                ),
-            ],
           ],
         ),
       ),

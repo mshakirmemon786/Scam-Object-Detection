@@ -15,7 +15,6 @@ import 'package:integration_test/integration_test.dart';
 import 'package:scaim_project/detection/detector.dart';
 import 'package:scaim_project/features/auth/firebase_auth_repository.dart';
 import 'package:scaim_project/features/camera/camera_page.dart';
-import 'package:scaim_project/features/detection_ui/detection_widgets.dart';
 import 'package:scaim_project/features/gallery/gallery_result_page.dart';
 
 import '../test/helpers/auth_contract.dart';
@@ -80,7 +79,7 @@ void main() {
     testWidgets('landscape: cat found and box sits on the cat', (t) async {
       final b = (await open(t, 'cats_landscape.jpg'))!;
       expect(cat(b), isNotNull);
-      expect(_iou(cat(b)!.box, _leftCat), greaterThan(0.5));
+      expect(_anyCatOnLeft(b, 0.5), isTrue, reason: "a cat box sits on the left cat");
       expect(b.image.width, 640);
       expect(b.image.height, 480);
     });
@@ -92,7 +91,7 @@ void main() {
         // upright landscape, as a person sees it
         expect(b.image.width, greaterThan(b.image.height), reason: 'upright');
         expect(cat(b), isNotNull, reason: 'cat should be found');
-        expect(_iou(cat(b)!.box, _leftCat), greaterThan(0.4));
+        expect(_anyCatOnLeft(b, 0.4), isTrue, reason: "a cat box sits on the cat");
       });
     }
 
@@ -114,22 +113,29 @@ void main() {
       debugPrint('LARGE_IMAGE_TOTAL_MS=${sw.elapsedMilliseconds}');
       expect(b.image.width, lessThanOrEqualTo(1600));
       expect(cat(b), isNotNull);
-      expect(_iou(cat(b)!.box, _leftCat), greaterThan(0.5));
+      expect(_anyCatOnLeft(b, 0.5), isTrue, reason: "a cat box sits on the left cat");
     });
 
-    testWidgets('no-object image: no confident detections, clear message',
+    testWidgets('no-object image: NOTHING is found, clear message (strict)',
         (t) async {
       final b = (await open(t, 'no_object_gradient.jpg'))!;
       final dets = b.result.detections;
       debugPrint('NO_OBJECT_DETECTIONS=${dets.map((d) => "${d.label} ${(d.confidence * 100).round()}%").toList()}');
-      final top = dets.fold<double>(0, (m, d) => d.confidence > m ? d.confidence : m);
-      expect(top, lessThan(0.5),
-          reason: 'a smooth gradient must not give confident detections');
-      if (dets.isEmpty) {
-        expect(find.text('Nothing found'), findsOneWidget);
-      } else {
-        expect(find.byType(ConfidenceRow), findsWidgets);
-      }
+      expect(dets, isEmpty,
+          reason: 'a smooth gradient must not give any detection');
+      expect(find.text('Nothing found'), findsOneWidget);
+    });
+
+    testWidgets('two cats photo: 2 cats, no scissors, boxes on the cats',
+        (t) async {
+      final b = (await open(t, 'cats_landscape.jpg'))!;
+      final dets = b.result.detections;
+      debugPrint('TWO_CATS=${dets.map((d) => "${d.label} ${(d.confidence * 100).round()}%").toList()}');
+      expect(dets.where((d) => d.label == 'cat').length, 2);
+      expect(dets.where((d) => d.label == 'scissors'), isEmpty);
+      expect(find.text('cat ×2'), findsOneWidget);
+      final cats = dets.where((d) => d.label == 'cat').toList();
+      expect(cats.any((c) => _iou(c.box, _leftCat) > 0.5), isTrue);
     });
 
     testWidgets('tiny 64x64 image does not crash', (t) async {
@@ -185,7 +191,12 @@ void main() {
         (t) async {
       await openCamera(t);
       await t.tap(find.byTooltip('Turn flash on'));
-      await t.pump(const Duration(seconds: 1));
+      await _until(
+          t,
+          () =>
+              find.byTooltip('Turn flash off').evaluate().isNotEmpty ||
+              find.textContaining('Flash is not available').evaluate().isNotEmpty,
+          timeout: const Duration(seconds: 30));
       final on = find.byTooltip('Turn flash off').evaluate().isNotEmpty;
       final unsupported =
           find.textContaining('Flash is not available').evaluate().isNotEmpty;
@@ -208,6 +219,53 @@ void main() {
           timeout: const Duration(seconds: 60));
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(milliseconds: 500));
+    });
+
+    testWidgets('zoom, tap and camera switch do not crash', (t) async {
+      final sem = t.ensureSemantics();
+      await openCamera(t);
+      final center = t.getCenter(find.byType(CameraPage));
+      // tap on the preview (focus / identify)
+      await t.tapAt(center);
+      await t.pump(const Duration(seconds: 1));
+      await t.tapAt(center + const Offset(60, 80));
+      await t.pump(const Duration(seconds: 2));
+      // zoom buttons (only those the camera supports are shown)
+      final presets = find.bySemanticsLabel(RegExp(r'^Zoom \d'));
+      debugPrint('ZOOM_PRESETS=${presets.evaluate().length}');
+      for (final e in presets.evaluate().toList()) {
+        await t.tap(find.byWidget(e.widget), warnIfMissed: false);
+        await t.pump(const Duration(milliseconds: 600));
+      }
+      // two-finger pinch out and in
+      final g1 = await t.startGesture(center - const Offset(20, 0));
+      final g2 = await t.startGesture(center + const Offset(20, 0));
+      for (var i = 1; i <= 8; i++) {
+        await g1.moveTo(center - Offset(20.0 + i * 12, 0));
+        await g2.moveTo(center + Offset(20.0 + i * 12, 0));
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      for (var i = 8; i >= 1; i--) {
+        await g1.moveTo(center - Offset(20.0 + i * 12, 0));
+        await g2.moveTo(center + Offset(20.0 + i * 12, 0));
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await g1.up();
+      await g2.up();
+      await t.pump(const Duration(seconds: 1));
+      expect(find.text('Camera problem'), findsNothing);
+      // switch camera (back -> front -> back)
+      await t.tap(ready());
+      await _until(t, () => find.byTooltip('Turn flash on').evaluate().isEmpty && ready().evaluate().isNotEmpty, timeout: const Duration(seconds: 60));
+      await t.tapAt(center);
+      await t.pump(const Duration(seconds: 1));
+      await t.tap(ready());
+      await _until(t, () => find.byTooltip('Turn flash on').evaluate().isNotEmpty,
+          timeout: const Duration(seconds: 60));
+      expect(find.text('Camera problem'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(milliseconds: 500));
+      sem.dispose();
     });
 
     testWidgets('open and close 10 times: no crash, memory stays bounded',
@@ -262,3 +320,9 @@ void main() {
     }, timeout: const Timeout(Duration(minutes: 9)));
   });
 }
+
+/// True if some "cat" box overlaps the left cat (the photo has two cats, so
+/// "the first cat" can be either one).
+bool _anyCatOnLeft(ResultBody b, double minIou) => b.result.detections
+    .where((d) => d.label == 'cat')
+    .any((d) => _iou(d.box, _leftCat) > minIou);
