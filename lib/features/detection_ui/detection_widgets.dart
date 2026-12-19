@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../detection/detector.dart';
+import '../../detection/name_checker.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 
@@ -58,7 +59,7 @@ Rect placeLabel({
   return best;
 }
 
-/// Draws detection boxes + labels (and pose points) over a surface of the
+/// Draws detection boxes + labels over a surface of the
 /// size it is given. Boxes are normalised, so the painter must be laid out
 /// exactly over the image / preview.
 class DetectionPainter extends CustomPainter {
@@ -110,7 +111,9 @@ class DetectionPainter extends CustomPainter {
 
       final tp = TextPainter(
         text: TextSpan(
-          text: '${d.label} ${(d.confidence * 100).round()}%',
+          text: d.label == kNotSure
+              ? d.label
+              : '${d.label} ${(d.confidence * 100).round()}%',
           style: labelStyle.copyWith(color: labelColor),
         ),
         maxLines: 1,
@@ -131,12 +134,6 @@ class DetectionPainter extends CustomPainter {
       canvas.drawRRect(RRect.fromRectAndRadius(spot, const Radius.circular(6)),
           Paint()..color = boxColor.withValues(alpha: dim ? 0.5 : 1));
       tp.paint(canvas, Offset(spot.left + padH, spot.top + padV));
-    }
-
-    final dot = Paint()..color = boxColor;
-    for (final k in result.keypoints) {
-      canvas.drawCircle(
-          Offset(k.point.dx * size.width, k.point.dy * size.height), 6, dot);
     }
   }
 
@@ -218,9 +215,14 @@ class ConfidenceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pct = (confidence * 100).round();
+    final unsure = label.startsWith(kNotSure);
     final scheme = context.scheme;
     return Semantics(
-      label: detail == null ? '$label, $pct percent' : '$label, best $pct percent, $detail',
+      label: unsure
+          ? label
+          : detail == null
+              ? '$label, $pct percent'
+              : '$label, best $pct percent, $detail',
       button: onTap != null,
       excludeSemantics: true,
       child: InkWell(
@@ -256,7 +258,8 @@ class ConfidenceRow extends StatelessWidget {
                       style: context.text.titleSmall?.copyWith(fontSize: 16),
                     ),
                   ),
-                  Text('$pct%', style: context.text.titleSmall),
+                  if (!unsure)
+                    Text('$pct%', style: context.text.titleSmall),
                 ],
               ),
               if (detail != null) ...[
@@ -269,7 +272,7 @@ class ConfidenceRow extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: AppSpace.s),
-              ClipRRect(
+              if (!unsure) ClipRRect(
                 borderRadius: BorderRadius.circular(AppRadius.pill),
                 child: LinearProgressIndicator(
                   value: confidence.clamp(0.0, 1.0),

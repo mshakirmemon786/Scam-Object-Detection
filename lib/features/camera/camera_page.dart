@@ -11,6 +11,7 @@ import '../../app/app_scope.dart';
 import '../../settings/app_settings.dart';
 import '../../core/widgets/state_views.dart';
 import '../../detection/detector.dart';
+import '../../detection/name_checker.dart';
 import '../../detection/postprocess.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
@@ -73,6 +74,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   _CropPurpose? _cropPurpose; // set from request until the result is handled
   Offset? _cropTap;
   int _lastCropAt = 0;
+  _Selection? _toName; // on-screen object waiting for its name check
+  int _nameMs = 0; // MobileNet time of the last tap
   double _viewAspect = 0.75; // upright preview width / height
 
   bool _processing = false;
@@ -263,23 +266,35 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     final crop = _pendingCrop;
     final purpose = _cropPurpose;
     _pendingCrop = null;
+    final naming = crop == null ? _toName : null;
+    if (naming != null) _toName = null;
     final epoch = _epoch;
     final zoom = _appliedZoom;
     // The frame is copied synchronously inside runFrame; the heavy work then
     // happens on the detector isolate, so the UI thread stays free.
-    _detector
-        .runFrame(img,
-            rotation: desc.sensorOrientation, mirror: front, crop: crop)
-        .then((r) {
+    final rotation = desc.sensorOrientation;
+    final Future<FrameResult> job;
+    if (naming != null) {
+      job = _detector.identify(img,
+          rotation: rotation, mirror: front, box: naming.det);
+    } else if (crop != null && purpose == _CropPurpose.tap) {
+      job = _detector.identify(img,
+          rotation: rotation, mirror: front, crop: crop, point: _cropTap);
+    } else {
+      job = _detector.runFrame(img,
+          rotation: rotation, mirror: front, crop: crop);
+    }
+    job.then((r) {
       if (_disposed || epoch != _epoch) return; // camera restarted meanwhile
+      if (naming != null) {
+        _onNamed(r, naming);
+        return;
+      }
       if (crop != null) {
         _onCropResult(r, purpose);
         return;
       }
-      _raw = FrameResult(
-          detections: _tracker.update(r.detections),
-          classifications: r.classifications,
-          keypoints: r.keypoints);
+      _raw = FrameResult(detections: _tracker.update(r.detections));
       _rawZoom = zoom;
       _publish();
       final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -291,7 +306,8 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       if (_showSpeed?.showSpeed == true) {
         _speed.value = 'model ${r.inferMs} ms · frame ${r.workMs} ms · '
             '${_fps.toStringAsFixed(1)}/s · ${_detector.threads} threads · '
-            '${_detector.delegateActive ? 'XNNPACK' : 'CPU'}';
+            '${_detector.delegateActive ? 'XNNPACK' : 'CPU'}'
+            '${_nameMs > 0 ? ' · name $_nameMs ms' : ''}';
       } else if (_speed.value != null) {
         _speed.value = null;
       }
@@ -307,6 +323,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
       }
     }).catchError((Object e) {
       if (crop != null) _cropPurpose = null;
+      if (naming != null) _setNotice(null);
       if (!_disposed) debugPrint('Detection failed: $e');
     }).whenComplete(() => _processing = false);
   }
@@ -327,8 +344,17 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     int? selIdx;
     String? selLabel;
     var lost = false;
-    if (sel != null) {
-      selLabel = sel.det.label;
+    if (sel != null && sel.still) {
+      // Named by MobileNet only: the detector cannot follow it, so just hold.
+      if (now - sel.seenAt > 4000) {
+        _sel = null;
+      } else {
+        dets.insert(0, sel.det);
+        selIdx = 0;
+        selLabel = sel.shownLabel;
+      }
+    } else if (sel != null) {
+      selLabel = sel.shownLabel;
       final i = followSelection(dets, sel.det.label, sel.det.box);
       if (i != null) {
         sel.det = dets[i];
@@ -351,11 +377,13 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         _requestFollowCrop(sel, now);
       }
     }
+    // The followed object shows its checked name.
+    final name = _sel?.name, sure = _sel?.confidence;
+    if (selIdx != null && name != null && sure != null) {
+      dets[selIdx] = Detection(name, sure, dets[selIdx].box);
+    }
     _view.value = _View(
-      result: FrameResult(
-          detections: dets,
-          classifications: _raw.classifications,
-          keypoints: _raw.keypoints),
+      result: FrameResult(detections: dets),
       selected: selIdx,
       selectedLabel: selLabel,
       lost: lost,
@@ -363,25 +391,34 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   void _requestFollowCrop(_Selection sel, int now) {
-    if (_detector.kind?.isDetector != true) return;
     if (_cropPurpose != null || now - _lastCropAt < 600) return;
     _lastCropAt = now;
     _cropPurpose = _CropPurpose.follow;
     _pendingCrop = cropAroundBox(sel.det.box, _viewAspect);
   }
 
+  void _onNamed(FrameResult r, _Selection sel) {
+    _nameMs = r.nameMs;
+    if (_sel != sel || r.detections.length < 2) return;
+    sel.setName(r.detections[1]);
+    _setNotice(null);
+    _publish();
+  }
+
   void _onCropResult(FrameResult r, _CropPurpose? purpose) {
     _cropPurpose = null;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (purpose == _CropPurpose.tap) {
-      final p = _cropTap;
-      final i =
-          p == null ? null : smallestUnder(r.detections, p, slack: 0.0);
-      if (i == null) {
+      _nameMs = r.nameMs;
+      if (r.detections.length < 2) {
         _setNotice('Not sure, move closer or zoom in');
         return;
       }
-      _sel = _Selection(r.detections[i], now);
+      final raw = r.detections[0];
+      // Household names are never detector classes: MobileNet found it alone.
+      _sel = _Selection(raw, now)
+        ..still = householdNames.containsKey(raw.label)
+        ..setName(r.detections[1]);
       _setNotice(null);
     } else {
       final sel = _sel;
@@ -423,6 +460,7 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
     _appliedZoom = 1;
     _rawZoom = 1;
     _sel = null;
+    _toName = null;
     _raw = FrameResult.empty;
     _tracker.reset();
     _pendingCrop = null;
@@ -519,7 +557,6 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
   }
 
   void _identifyAt(Offset p) {
-    if (_detector.kind?.isDetector != true) return; // no boxes in this model
     final v = _view.value;
     final dets = v.result.detections;
     final i = smallestUnder(dets, p);
@@ -528,8 +565,11 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
         _clearSelection(); // tapped the followed object again
         return;
       }
-      _sel = _Selection(dets[i], DateTime.now().millisecondsSinceEpoch);
-      _setNotice(null);
+      // The list holds the shown names; follow with the detector's own one.
+      final sel = _Selection(dets[i], DateTime.now().millisecondsSinceEpoch);
+      _sel = sel;
+      _toName = sel; // MobileNet checks this box on the next frame
+      _setNotice('Checking the name…', autoClear: false);
       _publish();
       return;
     }
@@ -858,8 +898,18 @@ enum _CropPurpose { tap, follow }
 /// The object the user tapped. [det] keeps the latest box we saw.
 class _Selection {
   _Selection(this.det, this.seenAt);
-  Detection det;
+  Detection det; // the detector's own answer (used to follow the box)
   int seenAt; // ms
+  bool still = false; // found by MobileNet alone: not followed
+  String? name; // checked name and its confidence
+  double? confidence;
+
+  String get shownLabel => name ?? det.label;
+
+  void setName(Detection shown) {
+    name = shown.label;
+    confidence = shown.confidence;
+  }
 }
 
 class _Ring {
@@ -1092,13 +1142,7 @@ class _ResultsSheet extends StatelessWidget {
                     confidence: d.confidence,
                     selected: v.selected == i));
               }
-              for (final c in r.classifications) {
-                rows.add(ConfidenceRow(
-                    label: c.label, confidence: c.confidence));
-              }
-              final count = r.detections.length +
-                  r.classifications.length +
-                  (r.keypoints.isEmpty ? 0 : 1);
+              final count = r.detections.length;
               final String title;
               if (v.selectedLabel != null) {
                 title = v.lost
@@ -1106,8 +1150,6 @@ class _ResultsSheet extends StatelessWidget {
                     : '${v.selectedLabel} selected';
               } else if (count == 0) {
                 title = 'Looking for objects…';
-              } else if (r.keypoints.isNotEmpty) {
-                title = '${r.keypoints.length} body points';
               } else {
                 title = count == 1 ? '1 object' : '$count objects';
               }

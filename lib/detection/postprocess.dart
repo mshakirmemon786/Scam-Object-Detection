@@ -12,9 +12,6 @@ class DetectionConfig {
   /// about as often as it is right.
   static const double ssdThreshold = 0.5;
 
-  /// Tiny YOLOv2 is calibrated differently; best F1 on the dev images.
-  static const double yoloThreshold = 0.35;
-
   /// Gallery tiles (small-object pass): a tile hit counts only if it is this
   /// sure and small. Big objects come from the whole-image pass.
   static const double tileScore = 0.6;
@@ -25,7 +22,7 @@ class DetectionConfig {
   /// EfficientDet-Lite2 (picked on the DEV images, see PLAN.md section 13):
   /// camera = no tiling, strict (fewer false boxes, the tracker removes the
   /// rest); gallery = whole image + tiles, balanced.
-  static const double edCameraThreshold = 0.40;
+  static const double edCameraThreshold = 0.45;
   static const double edGalleryThreshold = 0.35;
   static const double edTileScore = 0.45;
 
@@ -86,6 +83,14 @@ List<Detection> cleanDetections(List<Detection> dets, double threshold) {
   final strong = [for (final d in dets) if (d.confidence >= threshold) d];
   return resolveLabelConflicts(mergeDuplicates(strong));
 }
+
+/// [box] grown by [pad] of its own size on every side, kept inside 0..1.
+Rect padBox(Rect box, double pad) => Rect.fromLTRB(
+      math.max(0.0, box.left - box.width * pad),
+      math.max(0.0, box.top - box.height * pad),
+      math.min(1.0, box.right + box.width * pad),
+      math.min(1.0, box.bottom + box.height * pad),
+    );
 
 // ------------------------------------------------------------------- tiling
 

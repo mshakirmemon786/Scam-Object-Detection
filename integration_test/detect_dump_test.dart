@@ -30,7 +30,6 @@ void main() {
       final det = Detector();
       await det.load(
           switch (_model) {
-            'yolo' => ModelKind.yolo,
             'efficientdet' => ModelKind.efficientdet,
             _ => ModelKind.ssd,
           },

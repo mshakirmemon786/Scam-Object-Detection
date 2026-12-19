@@ -23,7 +23,7 @@ class AdvancedPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(
                   AppSpace.l, AppSpace.s, AppSpace.l, AppSpace.m),
               child: Text(
-                'Detection model for the camera and the gallery. Box models: EfficientDet-Lite2 (default), Fast mode (SSD) and Tiny YOLOv2.',
+                'Detection model for the camera and the gallery. EfficientDet-Lite2 (default) or Fast mode (SSD).',
                 style: context.text.bodyMedium
                     ?.copyWith(color: context.appColors.muted),
               ),

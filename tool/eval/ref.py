@@ -9,7 +9,6 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 CAM = os.path.join(ROOT, 'assets', 'camera')
 IMG = os.path.join(ROOT, 'test_images')
 SSD_LABELS = [l.strip() for l in open(os.path.join(CAM, 'ssd_mobilenet.txt'))]
-YOLO_LABELS = [l.strip() for l in open(os.path.join(CAM, 'yolov2_tiny.txt'))]
 PRETTY = {'motorbike': 'motorcycle', 'aeroplane': 'airplane', 'pottedplant': 'potted plant',
           'diningtable': 'dining table', 'tvmonitor': 'tv', 'sofa': 'couch'}
 pretty = lambda s: PRETTY.get(s, s)
@@ -22,7 +21,6 @@ def load_upright(path):
 
 
 _ssd = None
-_yolo = None
 
 
 def ssd_model():
@@ -31,14 +29,6 @@ def ssd_model():
         _ssd = Interpreter(model_path=os.path.join(CAM, 'ssd_mobilenet.tflite'), num_threads=4)
         _ssd.allocate_tensors()
     return _ssd
-
-
-def yolo_model():
-    global _yolo
-    if _yolo is None:
-        _yolo = Interpreter(model_path=os.path.join(CAM, 'yolov2_tiny.tflite'), num_threads=4)
-        _yolo.allocate_tensors()
-    return _yolo
 
 
 def ssd_run(im, resize='stretch', order='RGB'):
@@ -60,34 +50,6 @@ def ssd_run(im, resize='stretch', order='RGB'):
         out.append(dict(cls=pretty(SSD_LABELS[int(round(cls[i])) + 1]), score=float(sc[i]),
                         box=(float(x0), float(y0), float(x1), float(y1))))
     return out
-
-
-ANCH = [0.57273, 0.677385, 1.87446, 2.06253, 3.33843, 5.47434, 7.88282, 3.52778, 9.77052, 9.16828]
-
-
-def yolo_run(im, thr=0.1):
-    """Pre-NMS candidates above thr (score = class prob * objectness), best class per anchor."""
-    it = yolo_model()
-    x = np.asarray(im.resize((416, 416), Image.BILINEAR), dtype=np.float32) / 255.0
-    it.set_tensor(it.get_input_details()[0]['index'], x[None])
-    it.invoke()
-    out = it.get_tensor(it.get_output_details()[0]['index'])[0].reshape(13, 13, 5, 85)
-    sig = lambda v: 1 / (1 + np.exp(-v))
-    res = []
-    for gy in range(13):
-        for gx in range(13):
-            for b in range(5):
-                v = out[gy, gx, b]
-                conf = sig(v[4])
-                p = np.exp(v[5:] - v[5:].max()); p /= p.sum()
-                c = int(p.argmax()); s = float(p[c] * conf)
-                if s <= thr:
-                    continue
-                cx = (gx + sig(v[0])) / 13; cy = (gy + sig(v[1])) / 13
-                w = math.exp(v[2]) * ANCH[2 * b] / 13; h = math.exp(v[3]) * ANCH[2 * b + 1] / 13
-                res.append(dict(cls=pretty(YOLO_LABELS[c]), score=s,
-                                box=(max(0, cx - w / 2), max(0, cy - h / 2), min(1, cx + w / 2), min(1, cy + h / 2))))
-    return res
 
 
 def iou(a, b):

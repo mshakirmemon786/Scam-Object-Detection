@@ -458,3 +458,13 @@ Checks: analyze 0 errors; `camera_geometry_test` + layout matrix = 179 pass; rel
 **Open issues:** 6000x4500 image took 9-15 s in the last tests (3.7 s before ED): OPEN. Camera integration tests did NOT finish (permission lost after reinstall): camera/zoom/focus/tap with ED = NOT TESTED. Release APK x86_64 only opened (onboarding); login blocks, so release gallery/camera detection = NOT TESTED. Golden screenshots NOT regenerated (Advanced page changed). Host tests 268 pass, analyze 2 infos.
 **APKs:** `build/app/outputs/flutter-apk/app-{arm64-v8a 110, armeabi-v7a 102, x86_64 114.5} MB-release.apk` (app-release.apk 156 MB is an old fat build).
 **Phone test:** install arm64 APK, Settings > Advanced > "Show detection speed" on, open camera, note ms; try threads 2 vs 4 and XNNPACK off; ~10 objects (cup, spoon, remote, phone, book). Old models deletable later: yolov2_tiny 44.9 MB, mobilenet 16.9 MB, posenet 5.0 MB (all still used by Advanced; SSD 4.2 MB kept).
+
+## 14. MOBILENET NAME CHECK + CLEANUP (2026-12-18, uncommitted on `redesign`)
+- MobileNet is now only a second opinion (`lib/detection/name_checker.dart`), not a model choice. Tiny YOLOv2 and PoseNet (models, code, options) removed.
+- Bug fixed: MobileNet input scaling 117/1 -> 127.5/127.5. App = Python on identical 224x224 pixels (8 images, difference 0.0000; `tool/eval/name_ref.py` + `integration_test/name_check_test.dart`).
+- Rules (tuned on DEV): a person is never renamed; same meaning -> detector name; household thing at >=0.5 -> MobileNet name; no agreement and detector < 0.40 -> "Not sure". `coffee maker` and `microphone` were dropped from the household list after wrong renames on DEV. One holdout rename is wrong (book -> piano) and was deliberately not tuned away.
+- Camera: MobileNet runs on tap only; threshold 0.40 -> 0.45 (DEV, Python: correct 147->136, wrong 14->11). This does NOT remove "wall fan = clock 73%" in the live view; a tap corrects it.
+- App engine, gallery, correct/wrong/missed: DEV 191/57/126 -> 184/51/133; HOLDOUT 62/21/68 -> 58/16/72 (so some right names are lost; "Not sure" boxes: 15 dev, 9 holdout).
+- Test photos for printer/fan/hand are public CC photos (`test_images/extra/new_*`, `SOURCES.csv`), not the user's own. Still wrong: one printer (tv/apple in gallery); a printer's part reads "modem".
+- Cleanup: `docs/screenshots/`, `linux/`, dumps, temp files removed. `test_images/` kept. Package name unchanged: `google-services.json` has no `com.devnexhub.scaim`.
+- NOT TESTED: real phone (camera tap, name ms). Open: MobileNet model source/licence still not traced (now ships as name checker). Store images and release keystore not done.

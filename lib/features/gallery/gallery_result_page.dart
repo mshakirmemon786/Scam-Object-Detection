@@ -13,6 +13,7 @@ import '../../core/widgets/app_snackbar.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/state_views.dart';
 import '../../detection/detector.dart';
+import '../../detection/name_checker.dart';
 import '../../detection/postprocess.dart';
 import '../../detection/tflite_engine.dart';
 import '../../theme/app_colors.dart';
@@ -62,9 +63,7 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
       final settings = AppScope.of(context).settings;
       final tmp = await getTemporaryDirectory();
       final prepared = await TfliteEngine.prepareImage(_path, tmp.path);
-      final kind =
-          settings.model.isDetector ? settings.model : ModelKind.efficientdet;
-      await _detector.load(kind,
+      await _detector.load(settings.model,
           threads: settings.threads, xnnpack: settings.xnnpack);
       final result = await _detector.runImage(prepared.path);
       if (!mounted) return;
@@ -109,11 +108,12 @@ class _GalleryResultPageState extends State<GalleryResultPage> {
       final file = File('${dir.path}/scaim_result.png');
       await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
       final names = _result.detections
+          .where((d) => d.label != kNotSure)
           .map((d) => '${d.label} ${(d.confidence * 100).round()}%')
           .join(', ');
       await SharePlus.instance.share(ShareParams(
         files: [XFile(file.path, mimeType: 'image/png')],
-        text: _result.detections.isEmpty
+        text: names.isEmpty
             ? 'Scanned with Scaim'
             : 'Found with Scaim: $names',
       ));
@@ -319,7 +319,7 @@ class _ResultBodyState extends State<ResultBody> {
                     for (final g in groups)
                       ConfidenceRow(
                         label: g.title,
-                        detail: g.detail,
+                        detail: g.label == kNotSure ? null : g.detail,
                         confidence: g.best,
                         selected: selLabel == g.label,
                         onTap: () => widget.onSelect(g.indices.first),

@@ -6,21 +6,21 @@ import 'package:camera/camera.dart';
 
 import 'package:flutter/services.dart';
 
+import 'name_checker.dart';
 import 'postprocess.dart';
 import 'tflite_engine.dart';
 
-/// The models bundled with the app. [efficientdet] (default), [ssd] ("Fast
-/// mode") and [yolo] produce boxes; [mobilenet] and [posenet] are exposed under
-/// Settings > Advanced.
-enum ModelKind { efficientdet, ssd, yolo, mobilenet, posenet }
+/// The box models the user can pick. [efficientdet] is the default, [ssd] is
+/// "Fast mode". MobileNet is not a choice: it only double-checks names.
+enum ModelKind { efficientdet, ssd }
+
+const _namerModel = 'assets/camera/mobilenet_v1_1.0_224.tflite';
+const _namerLabels = 'assets/camera/mobilenet_v1_1.0_224.txt';
 
 extension ModelKindInfo on ModelKind {
   String get title => switch (this) {
         ModelKind.efficientdet => 'EfficientDet-Lite2',
         ModelKind.ssd => 'Fast mode (SSD MobileNet)',
-        ModelKind.yolo => 'Tiny YOLOv2',
-        ModelKind.mobilenet => 'MobileNet (classifier)',
-        ModelKind.posenet => 'PoseNet (body points)',
       };
 
   String get description => switch (this) {
@@ -28,34 +28,17 @@ extension ModelKindInfo on ModelKind {
           'Default. Most accurate of the small models. 80 everyday object types.',
         ModelKind.ssd =>
           'The older, faster model. Less accurate, misses small objects.',
-        ModelKind.yolo => 'Slower, larger. 80 everyday object types.',
-        ModelKind.mobilenet =>
-          'Names what the whole camera view looks like. No boxes.',
-        ModelKind.posenet => 'Shows body joints for one person. No boxes.',
       };
 
   String get modelAsset => switch (this) {
         ModelKind.efficientdet => 'assets/camera/efficientdet_lite2_int8.tflite',
         ModelKind.ssd => 'assets/camera/ssd_mobilenet.tflite',
-        ModelKind.yolo => 'assets/camera/yolov2_tiny.tflite',
-        ModelKind.mobilenet => 'assets/camera/mobilenet_v1_1.0_224.tflite',
-        ModelKind.posenet =>
-          'assets/camera/posenet_mv1_075_float_from_checkpoints.tflite',
       };
 
-  String? get labelsAsset => switch (this) {
+  String get labelsAsset => switch (this) {
         ModelKind.efficientdet => 'assets/camera/efficientdet_lite2.txt',
         ModelKind.ssd => 'assets/camera/ssd_mobilenet.txt',
-        ModelKind.yolo => 'assets/camera/yolov2_tiny.txt',
-        ModelKind.mobilenet => 'assets/camera/mobilenet_v1_1.0_224.txt',
-        ModelKind.posenet => null,
       };
-
-  /// Produces boxes (usable on a gallery image too).
-  bool get isDetector =>
-      this == ModelKind.efficientdet ||
-      this == ModelKind.ssd ||
-      this == ModelKind.yolo;
 }
 
 /// One detected object. [box] is normalised (0..1) in the upright image.
@@ -66,40 +49,25 @@ class Detection {
   final Rect box;
 }
 
-class Classification {
-  const Classification(this.label, this.confidence);
-  final String label;
-  final double confidence;
-}
-
-class PoseKeypoint {
-  const PoseKeypoint(this.part, this.point, this.score);
-  final String part;
-  final Offset point; // normalised
-  final double score;
-}
-
 /// Everything one inference pass can return.
 class FrameResult {
   const FrameResult({
     this.detections = const [],
-    this.classifications = const [],
-    this.keypoints = const [],
     this.inferMs = 0,
     this.workMs = 0,
+    this.nameMs = 0,
   });
 
-  /// Milliseconds spent inside the model (last `invoke`) and in the whole
-  /// worker job (image conversion + model + clean-up). 0 if not measured.
+  /// Milliseconds spent inside the model (last `invoke`), in the whole worker
+  /// job (image conversion + model + clean-up) and in MobileNet's name check
+  /// (crop + model, all boxes of this job). 0 if not measured.
   final int inferMs;
   final int workMs;
+  final int nameMs;
 
   final List<Detection> detections;
-  final List<Classification> classifications;
-  final List<PoseKeypoint> keypoints;
 
-  bool get isEmpty =>
-      detections.isEmpty && classifications.isEmpty && keypoints.isEmpty;
+  bool get isEmpty => detections.isEmpty;
 
   static const empty = FrameResult();
 }
@@ -109,6 +77,7 @@ class FrameResult {
 /// postprocess.dart (picked on the test images, not guessed).
 class DetectorCore {
   final TfliteEngine _engine = TfliteEngine();
+  final TfliteEngine _namer = TfliteEngine();
   ModelKind? _kind;
 
   bool get isReady => _engine.isLoaded && _kind != null;
@@ -121,82 +90,104 @@ class DetectorCore {
     _kind = kind;
   }
 
+  void loadNamer(Uint8List modelBytes, List<String> labels, {int threads = 4}) {
+    _namer.loadModelBytes(modelBytes, labels,
+        name: _namerModel, threads: threads);
+  }
+
   int get lastInvokeMs => _engine.lastInvokeMs;
   bool get usesDelegate => _engine.usesDelegate;
 
   FrameResult runFrame(FrameData frame,
       {required int rotation, required bool mirror, List<double>? crop}) {
     final sw = Stopwatch()..start();
-    final r0 = _runFrame(frame, rotation: rotation, mirror: mirror, crop: crop);
-    final r = FrameResult(
-        detections: r0.detections,
-        classifications: r0.classifications,
-        keypoints: r0.keypoints,
+    var dets = _detect(frame, rotation: rotation, mirror: mirror, crop: crop);
+    if (crop != null) {
+      // Boxes are relative to the crop: map them back to the whole view.
+      dets = [
+        for (final d in dets)
+          Detection(
+              d.label,
+              d.confidence,
+              Rect.fromLTWH(
+                  crop[0] + d.box.left * crop[2],
+                  crop[1] + d.box.top * crop[3],
+                  d.box.width * crop[2],
+                  d.box.height * crop[3])),
+      ];
+    }
+    return FrameResult(
+        detections: dets,
         inferMs: _engine.lastInvokeMs,
         workMs: sw.elapsedMilliseconds);
-    if (crop == null) return r;
-    // Boxes are relative to the crop: map them back to the whole view.
-    return FrameResult(inferMs: r.inferMs, workMs: r.workMs, detections: [
-      for (final d in r.detections)
-        Detection(
-            d.label,
-            d.confidence,
-            Rect.fromLTWH(
-                crop[0] + d.box.left * crop[2],
-                crop[1] + d.box.top * crop[3],
-                d.box.width * crop[2],
-                d.box.height * crop[3])),
-    ]);
   }
 
-  FrameResult _runFrame(FrameData frame,
+  List<Detection> _detect(FrameData frame,
       {required int rotation, required bool mirror, List<double>? crop}) {
     final kind = _kind;
-    if (kind == null || !_engine.isLoaded) return FrameResult.empty;
+    if (kind == null || !_engine.isLoaded) return const [];
     _engine.frameRotation = rotation;
     _engine.frameMirror = mirror;
     _engine.frameCrop = crop;
-    switch (kind) {
-      case ModelKind.efficientdet:
-        return FrameResult(
-            detections: cleanDetections(
-                _toDetections(_engine.efficientDetOnFrame(frame,
-                    threshold: DetectionConfig.edCameraThreshold)),
-                DetectionConfig.edCameraThreshold));
-      case ModelKind.ssd:
-        return FrameResult(
-            detections: cleanDetections(
-                _toDetections(_engine.ssdOnFrame(frame,
-                    threshold: DetectionConfig.ssdThreshold,
-                    numResultsPerClass: 10)),
-                DetectionConfig.ssdThreshold));
-      case ModelKind.yolo:
-        return FrameResult(
-            detections: cleanDetections(
-                _toDetections(_engine.yoloOnFrame(frame,
-                    threshold: DetectionConfig.yoloThreshold,
-                    numResultsPerClass: 50)),
-                DetectionConfig.yoloThreshold));
-      case ModelKind.mobilenet:
-        return FrameResult(
-            classifications: _engine
-                .classifyFrame(frame, numResults: 2)
-                .map((m) => Classification(
-                    m['label'] as String, (m['confidence'] as num).toDouble()))
-                .toList());
-      case ModelKind.posenet:
-        final poses = _engine.poseOnFrame(frame);
-        if (poses.isEmpty) return FrameResult.empty;
-        final kps = (poses.first['keypoints'] as Map).values.map((k) {
-          final m = k as Map;
-          return PoseKeypoint(
-            m['part'] as String,
-            Offset((m['x'] as num).toDouble(), (m['y'] as num).toDouble()),
-            (m['score'] as num).toDouble(),
-          );
-        }).toList();
-        return FrameResult(keypoints: kps);
+    final thr = kind == ModelKind.efficientdet
+        ? DetectionConfig.edCameraThreshold
+        : DetectionConfig.ssdThreshold;
+    return cleanDetections(
+        _toDetections(kind == ModelKind.efficientdet
+            ? _engine.efficientDetOnFrame(frame, threshold: thr)
+            : _engine.ssdOnFrame(frame,
+                threshold: thr, numResultsPerClass: 10)),
+        thr);
+  }
+
+  /// A tap on the camera: the second opinion on one box.
+  ///
+  /// With [box] (an object already on screen) only MobileNet runs. Without it,
+  /// the detector first takes a closer look at [crop] around the tapped
+  /// [point]; if it finds nothing there, MobileNet may still name a household
+  /// thing. The result holds [raw, shown] (the detector's own answer, used to
+  /// follow the object, and what to display), or nothing.
+  FrameResult identify(FrameData frame,
+      {required int rotation,
+      required bool mirror,
+      Detection? box,
+      List<double>? crop,
+      Offset? point}) {
+    final sw = Stopwatch()..start();
+    var raw = box;
+    if (raw == null) {
+      final found =
+          runFrame(frame, rotation: rotation, mirror: mirror, crop: crop);
+      final under = [
+        for (final d in found.detections)
+          if (d.box.contains(point!)) d
+      ]..sort((a, b) =>
+          (a.box.width * a.box.height).compareTo(b.box.width * b.box.height));
+      if (under.isNotEmpty) raw = under.first;
     }
+    final watch = Stopwatch()..start();
+    Guess look(Rect area) {
+      _namer.frameRotation = rotation;
+      _namer.frameMirror = mirror;
+      _namer.frameCrop = [area.left, area.top, area.width, area.height];
+      return Guess(_namer.labels, _namer.classifyFrame(frame));
+    }
+
+    var out = const <Detection>[];
+    if (raw != null) {
+      out = [raw, checkName(raw, look(padBox(raw.box, NameRules.cropPad)))];
+    } else {
+      final area = Rect.fromLTWH(crop![0], crop[1], crop[2], crop[3]);
+      final (name, sure) = look(area).household();
+      if (sure >= NameRules.rename) {
+        final found = Detection(name, sure, area);
+        out = [found, found];
+      }
+    }
+    return FrameResult(
+        detections: out,
+        nameMs: watch.elapsedMilliseconds,
+        workMs: sw.elapsedMilliseconds);
   }
 
   /// Detects objects in an upright image file (see
@@ -205,14 +196,6 @@ class DetectorCore {
     final kind = _kind;
     if (kind == null || !_engine.isLoaded) {
       throw StateError('Model is not loaded');
-    }
-    if (kind == ModelKind.yolo) {
-      return FrameResult(
-          detections: cleanDetections(
-              _toDetections(await _engine.yoloOnImage(path,
-                  threshold: DetectionConfig.yoloThreshold,
-                  numResultsPerClass: 50)),
-              DetectionConfig.yoloThreshold));
     }
     // SSD / EfficientDet: whole image + 2x2 overlapping tiles for small
     // objects, merged.
@@ -233,11 +216,26 @@ class DetectorCore {
         if (box != null) tileHits.add(Detection(d.label, d.confidence, box));
       }
     }
+    final merged = mergeTiled(whole, tileHits, thr, tileScore: tileThr);
+    final inferMs = _engine.lastInvokeMs;
+    // Second opinion: MobileNet looks at the crop of every box.
+    final watch = Stopwatch()..start();
+    final probs = merged.isEmpty
+        ? const <List<double>>[]
+        : await _namer.classifyImageRegions(path, [
+            for (final d in merged) _ltwh(padBox(d.box, NameRules.cropPad))
+          ]);
     return FrameResult(
-        detections: mergeTiled(whole, tileHits, thr, tileScore: tileThr),
-        inferMs: _engine.lastInvokeMs,
+        detections: [
+          for (var i = 0; i < merged.length; i++)
+            checkName(merged[i], Guess(_namer.labels, probs[i]))
+        ],
+        nameMs: watch.elapsedMilliseconds,
+        inferMs: inferMs,
         workMs: sw.elapsedMilliseconds);
   }
+
+  static List<double> _ltwh(Rect r) => [r.left, r.top, r.width, r.height];
 
   static List<Detection> _toDetections(List<Map<String, dynamic>> raw) {
     final list = raw.map((m) {
@@ -266,6 +264,7 @@ class DetectorCore {
 
   void close() {
     _engine.close();
+    _namer.close();
     _kind = null;
   }
 }
@@ -274,34 +273,38 @@ class DetectorCore {
 // Worker isolate plumbing: results travel as plain lists (always sendable).
 // ---------------------------------------------------------------------------
 
+List<Object?> _encodeBox(Detection d) =>
+    [d.label, d.confidence, d.box.left, d.box.top, d.box.width, d.box.height];
+
+Detection _decodeBox(List l) => Detection(
+    l[0] as String,
+    l[1] as double,
+    Rect.fromLTWH(
+        l[2] as double, l[3] as double, l[4] as double, l[5] as double));
+
 List<Object?> _encode(FrameResult r) => [
-      [for (final d in r.detections) [d.label, d.confidence, d.box.left, d.box.top, d.box.width, d.box.height]],
-      [for (final c in r.classifications) [c.label, c.confidence]],
-      [for (final k in r.keypoints) [k.part, k.point.dx, k.point.dy, k.score]],
+      [for (final d in r.detections) _encodeBox(d)],
       r.inferMs,
       r.workMs,
+      r.nameMs,
     ];
 
-FrameResult _decode(List<Object?> m) {
-  final dets = (m[0] as List).map((e) {
-    final l = e as List;
-    return Detection(l[0] as String, l[1] as double,
-        Rect.fromLTWH(l[2] as double, l[3] as double, l[4] as double, l[5] as double));
-  }).toList();
-  final cls = (m[1] as List)
-      .map((e) => Classification((e as List)[0] as String, e[1] as double))
-      .toList();
-  final kps = (m[2] as List)
-      .map((e) => PoseKeypoint((e as List)[0] as String,
-          Offset(e[1] as double, e[2] as double), e[3] as double))
-      .toList();
-  return FrameResult(
-      detections: dets,
-      classifications: cls,
-      keypoints: kps,
-      inferMs: m[3] as int,
-      workMs: m[4] as int);
-}
+FrameResult _decode(List<Object?> m) => FrameResult(
+    detections: [for (final e in m[0] as List) _decodeBox(e as List)],
+    inferMs: m[1] as int,
+    workMs: m[2] as int,
+    nameMs: m[3] as int);
+
+FrameData _frameFrom(List msg) => FrameData(
+      width: msg[4] as int,
+      height: msg[5] as int,
+      planes: [
+        for (final p in (msg[3] as List))
+          (p as TransferableTypedData).materialize().asUint8List()
+      ],
+      rowStrides: (msg[6] as List).cast<int>(),
+      uvPixelStride: msg[7] as int,
+    );
 
 /// Worker entry point (top level so it can be spawned).
 Future<void> _detectorWorkerMain(SendPort toMain) async {
@@ -320,21 +323,26 @@ Future<void> _detectorWorkerMain(SendPort toMain) async {
           core.load(kind, bytes, (msg[5] as List).cast<String>(),
               threads: msg[6] as int, xnnpack: msg[7] as bool);
           reply.send([id, true, core.usesDelegate]);
+        case 'namer':
+          core.loadNamer(
+              (msg[3] as TransferableTypedData).materialize().asUint8List(),
+              (msg[4] as List).cast<String>(),
+              threads: msg[5] as int);
+          reply.send([id, true, null]);
         case 'frame':
-          final planes = [
-            for (final p in (msg[3] as List)) (p as TransferableTypedData).materialize().asUint8List()
-          ];
-          final frame = FrameData(
-            width: msg[4] as int,
-            height: msg[5] as int,
-            planes: planes,
-            rowStrides: (msg[6] as List).cast<int>(),
-            uvPixelStride: msg[7] as int,
-          );
-          final r = core.runFrame(frame,
+          final r = core.runFrame(_frameFrom(msg),
               rotation: msg[8] as int,
               mirror: msg[9] as bool,
               crop: (msg[10] as List?)?.cast<double>());
+          reply.send([id, true, _encode(r)]);
+        case 'identify':
+          final point = (msg[12] as List?)?.cast<double>();
+          final r = core.identify(_frameFrom(msg),
+              rotation: msg[8] as int,
+              mirror: msg[9] as bool,
+              crop: (msg[10] as List?)?.cast<double>(),
+              box: msg[11] == null ? null : _decodeBox(msg[11] as List),
+              point: point == null ? null : Offset(point[0], point[1]));
           reply.send([id, true, _encode(r)]);
         case 'image':
           final r = await core.runImage(msg[3] as String);
@@ -405,11 +413,7 @@ class Detector {
     _kind = null;
     await _ensureWorker();
     final bytes = await rootBundle.load(kind.modelAsset);
-    final labels = kind.labelsAsset == null
-        ? <String>[]
-        : LineSplitter.split(await rootBundle.loadString(kind.labelsAsset!))
-            .map((e) => e.trim())
-            .toList();
+    final labels = await _labels(kind.labelsAsset);
     final active = await _request('load', [
       kind.index,
       TransferableTypedData.fromList(
@@ -419,7 +423,49 @@ class Detector {
       xnnpack,
     ]);
     delegateActive = active == true;
+    final namer = await rootBundle.load(_namerModel);
+    await _request('namer', [
+      TransferableTypedData.fromList(
+          [namer.buffer.asUint8List(namer.offsetInBytes, namer.lengthInBytes)]),
+      await _labels(_namerLabels),
+      threads,
+    ]);
     _kind = kind;
+  }
+
+  static Future<List<String>> _labels(String asset) async =>
+      LineSplitter.split(await rootBundle.loadString(asset))
+          .map((e) => e.trim())
+          .toList();
+
+  List<Object?> _frameArgs(CameraImage frame) {
+    final data = FrameData.fromCameraImage(frame);
+    return [
+      [for (final p in data.planes) TransferableTypedData.fromList([p])],
+      data.width,
+      data.height,
+      data.rowStrides,
+      data.uvPixelStride,
+    ];
+  }
+
+  /// See [DetectorCore.identify]. Copies the frame like [runFrame].
+  Future<FrameResult> identify(CameraImage frame,
+      {required int rotation,
+      required bool mirror,
+      Detection? box,
+      List<double>? crop,
+      Offset? point}) async {
+    if (!isReady) return FrameResult.empty;
+    final r = await _request('identify', [
+      ..._frameArgs(frame),
+      rotation,
+      mirror,
+      crop,
+      box == null ? null : _encodeBox(box),
+      point == null ? null : [point.dx, point.dy],
+    ]);
+    return _decode(r as List<Object?>);
   }
 
   /// Sends one camera frame. The pixel data is copied synchronously, so the
@@ -430,20 +476,8 @@ class Detector {
       required bool mirror,
       List<double>? crop}) async {
     if (!isReady) return FrameResult.empty;
-    final data = FrameData.fromCameraImage(frame);
-    final planes = [
-      for (final p in data.planes) TransferableTypedData.fromList([p])
-    ];
-    final r = await _request('frame', [
-      planes,
-      data.width,
-      data.height,
-      data.rowStrides,
-      data.uvPixelStride,
-      rotation,
-      mirror,
-      crop,
-    ]);
+    final r = await _request(
+        'frame', [..._frameArgs(frame), rotation, mirror, crop]);
     return _decode(r as List<Object?>);
   }
 

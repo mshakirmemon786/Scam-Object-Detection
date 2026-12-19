@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: tool/eval/run_dump.sh <tag> [ssd|yolo]   -> $OUT/<tag>_<model>.jsonl (one JSON object per image)
+# usage: tool/eval/run_dump.sh <tag> [ssd|efficientdet]   -> $OUT/<tag>_<model>.jsonl (one JSON object per image)
 # Runs the real app engine on the emulator for every image in test_images/ (+ test_images/variants/).
 export MSYS_NO_PATHCONV=1
 ADB="$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe"

@@ -84,16 +84,16 @@ void main() {
     await t.tap(find.text('Advanced'));
     await t.pumpAndSettle();
     expect(services.settings.model, ModelKind.efficientdet);
-    await t.tap(find.text('Tiny YOLOv2'));
+    await t.tap(find.text('Fast mode (SSD MobileNet)'));
     await t.pumpAndSettle();
-    expect(services.settings.model, ModelKind.yolo);
+    expect(services.settings.model, ModelKind.ssd);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('detection_model'), 'yolo');
+    expect(prefs.getString('detection_model'), 'ssd');
     // restart
     await t.pumpWidget(const SizedBox());
     final again = await makeServices(
         auth: demoAuth(signedIn: true), prefs: prefs);
-    expect(again.settings.model, ModelKind.yolo);
+    expect(again.settings.model, ModelKind.ssd);
   });
 
   testWidgets('advanced: speed switch is off by default, saved, threads 2/4',
